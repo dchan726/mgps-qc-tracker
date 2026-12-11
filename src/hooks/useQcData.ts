@@ -1,0 +1,698 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  CHANGE_LOGS_STORAGE_KEY,
+  DATA_STORAGE_KEY,
+  IMPORT_HISTORY_STORAGE_KEY,
+  INSPECTORS_STORAGE_KEY,
+  MAX_CHANGE_LOGS,
+  MAX_IMPORT_HISTORY,
+  QUICK_REMARKS_STORAGE_KEY,
+  getStatusConfig,
+} from '../config/constants';
+import {
+  firebaseOps,
+  isFirebaseConfigured,
+  subscribeFirestoreData,
+} from '../services/firebase';
+import type {
+  ChangeLogAction,
+  ChangeLogEntry,
+  ImportRecord,
+  ImportRecordStatus,
+  QcStatus,
+  TuItem,
+  UserRole,
+} from '../types/qc';
+import { sanitizeItem } from '../utils/normalizers';
+import { buildInspectionStamp } from '../utils/permissions';
+
+const VALID_IMPORT_STATUSES: ImportRecordStatus[] = ['success', 'duplicate', 'empty', 'error'];
+const VALID_LOG_ACTIONS: ChangeLogAction[] = [
+  'status_change',
+  'remark_change',
+  'batch_status',
+  'edit_item',
+  'batch_audit',
+  'add_item',
+  'delete_item',
+  'pdf_import',
+  'undo_import',
+  'restore_backup',
+  'reset_all',
+];
+
+const sanitizeImportRecord = (raw: unknown): ImportRecord | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const statusStr = String(r.status || 'empty') as ImportRecordStatus;
+  const status: ImportRecordStatus = VALID_IMPORT_STATUSES.includes(statusStr)
+    ? statusStr
+    : 'empty';
+
+  return {
+    id: String(r.id || `IMP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
+    fileName: String(r.fileName || '未命名檔案'),
+    importedAt: String(r.importedAt || new Date().toISOString()),
+    parsedCount: Number(r.parsedCount) || 0,
+    importedCount: Number(r.importedCount) || 0,
+    duplicateCount: Number(r.duplicateCount) || 0,
+    nistOnlyCount: Number(r.nistOnlyCount) || 0,
+    status,
+    itemIds: Array.isArray(r.itemIds) ? r.itemIds.map(String) : [],
+    ...(r.error ? { error: String(r.error) } : {}),
+  };
+};
+
+const sanitizeChangeLog = (raw: unknown): ChangeLogEntry | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const actionStr = String(r.action || 'edit_item') as ChangeLogAction;
+  const action: ChangeLogAction = VALID_LOG_ACTIONS.includes(actionStr) ? actionStr : 'edit_item';
+  const roleStr = String(r.actorRole || 'admin');
+  const actorRole: UserRole =
+    roleStr === 'admin' || roleStr === 'qc' || roleStr === 'guest' ? roleStr : 'admin';
+
+  return {
+    id: String(r.id || `LOG-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
+    timestamp: String(r.timestamp || new Date().toISOString()),
+    actor: String(r.actor || 'Admin'),
+    actorRole,
+    action,
+    target: String(r.target || ''),
+    summary: String(r.summary || ''),
+  };
+};
+
+const sortImportHistory = (records: ImportRecord[]): ImportRecord[] =>
+  [...records]
+    .sort((a, b) => b.importedAt.localeCompare(a.importedAt))
+    .slice(0, MAX_IMPORT_HISTORY);
+
+const sortChangeLogs = (logs: ChangeLogEntry[]): ChangeLogEntry[] =>
+  [...logs]
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+    .slice(0, MAX_CHANGE_LOGS);
+
+const loadInitialData = (): TuItem[] => {
+  try {
+    const saved = localStorage.getItem(DATA_STORAGE_KEY);
+    if (saved) {
+      const parsed: unknown = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        return parsed.map(sanitizeItem).filter((item): item is TuItem => item !== null);
+      }
+    }
+  } catch (err) {
+    console.error('Localstorage parse error:', err);
+  }
+  return [];
+};
+
+const loadInitialImportHistory = (): ImportRecord[] => {
+  try {
+    const saved = localStorage.getItem(IMPORT_HISTORY_STORAGE_KEY);
+    if (saved) {
+      const parsed: unknown = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        return sortImportHistory(
+          parsed.map(sanitizeImportRecord).filter((rec): rec is ImportRecord => rec !== null),
+        );
+      }
+    }
+  } catch (err) {
+    console.error('Import history parse error:', err);
+  }
+  return [];
+};
+
+const loadInitialChangeLogs = (): ChangeLogEntry[] => {
+  try {
+    const saved = localStorage.getItem(CHANGE_LOGS_STORAGE_KEY);
+    if (saved) {
+      const parsed: unknown = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        return sortChangeLogs(
+          parsed.map(sanitizeChangeLog).filter((log): log is ChangeLogEntry => log !== null),
+        );
+      }
+    }
+  } catch (err) {
+    console.error('Change logs parse error:', err);
+  }
+  return [];
+};
+
+const loadInitialInspectors = (): string[] => {
+  try {
+    const saved = localStorage.getItem(INSPECTORS_STORAGE_KEY);
+    if (saved) {
+      const parsed: unknown = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        return parsed.map((n) => String(n || '').trim()).filter(Boolean);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+};
+
+const loadInitialQuickRemarks = (): string[] => {
+  try {
+    const saved = localStorage.getItem(QUICK_REMARKS_STORAGE_KEY);
+    if (saved) {
+      const parsed: unknown = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        return parsed.map((m) => String(m || '').trim()).filter(Boolean);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+};
+
+export const useQcData = (role: UserRole | null) => {
+  const [data, setData] = useState<TuItem[]>(loadInitialData);
+  const [importHistory, setImportHistory] = useState<ImportRecord[]>(loadInitialImportHistory);
+  const [changeLogs, setChangeLogs] = useState<ChangeLogEntry[]>(loadInitialChangeLogs);
+  const [qcInspectors, setQcInspectors] = useState<string[]>(loadInitialInspectors);
+  const [quickRemarks, setQuickRemarks] = useState<string[]>(loadInitialQuickRemarks);
+  const [isCloudConnected, setIsCloudConnected] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+
+  const remarkTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const remarkOriginalsRef = useRef<Record<string, { tuNo: string; remark: string }>>({});
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DATA_STORAGE_KEY, JSON.stringify(data));
+    } catch (err) {
+      console.warn('Could not save to localStorage:', err);
+    }
+  }, [data]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(IMPORT_HISTORY_STORAGE_KEY, JSON.stringify(importHistory));
+    } catch (err) {
+      console.warn('Could not save import history to localStorage:', err);
+    }
+  }, [importHistory]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHANGE_LOGS_STORAGE_KEY, JSON.stringify(changeLogs));
+    } catch (err) {
+      console.warn('Could not save change logs to localStorage:', err);
+    }
+  }, [changeLogs]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(INSPECTORS_STORAGE_KEY, JSON.stringify(qcInspectors));
+    } catch (err) {
+      console.warn('Could not save inspectors to localStorage:', err);
+    }
+  }, [qcInspectors]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(QUICK_REMARKS_STORAGE_KEY, JSON.stringify(quickRemarks));
+    } catch (err) {
+      console.warn('Could not save quick remarks to localStorage:', err);
+    }
+  }, [quickRemarks]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(remarkTimersRef.current).forEach(clearTimeout);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !role) {
+      setIsCloudConnected(false);
+      setIsSyncing(false);
+      return;
+    }
+
+    setIsSyncing(true);
+    const unsub = subscribeFirestoreData(role, {
+      onDataUpdate: (cloudData) => {
+        const sanitizedCloud = (cloudData || [])
+          .map(sanitizeItem)
+          .filter((item): item is TuItem => item !== null);
+        setData(sanitizedCloud);
+        setIsCloudConnected(true);
+        setIsSyncing(false);
+      },
+      onImportHistoryUpdate: (cloudHistory) => {
+        const sanitizedHistory = sortImportHistory(
+          (cloudHistory || [])
+            .map(sanitizeImportRecord)
+            .filter((rec): rec is ImportRecord => rec !== null),
+        );
+        setImportHistory(sanitizedHistory);
+      },
+      onChangeLogsUpdate: (cloudLogs) => {
+        const sanitizedLogs = sortChangeLogs(
+          (cloudLogs || [])
+            .map(sanitizeChangeLog)
+            .filter((log): log is ChangeLogEntry => log !== null),
+        );
+        setChangeLogs(sanitizedLogs);
+      },
+      onInspectorsUpdate: (names) => {
+        setQcInspectors(names);
+      },
+      onQuickRemarksUpdate: (messages) => {
+        setQuickRemarks(messages);
+      },
+      onError: (err) => {
+        console.warn('Falling back to local storage due to cloud sync issue:', err);
+        setIsCloudConnected(false);
+        setIsSyncing(false);
+      },
+    });
+
+    return () => {
+      unsub();
+    };
+  }, [role]);
+
+  const recordChangeLog = async (
+    entry: Omit<ChangeLogEntry, 'id' | 'timestamp'>,
+  ): Promise<void> => {
+    const fullEntry: ChangeLogEntry = {
+      id: `LOG-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: new Date().toISOString(),
+      ...entry,
+    };
+    setChangeLogs((prev) => sortChangeLogs([fullEntry, ...prev]));
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.addChangeLog(fullEntry);
+      } catch (err) {
+        console.error('Cloud change log write failed:', err);
+      }
+    }
+  };
+
+  const clearChangeLogs = async () => {
+    const current = [...changeLogs];
+    setChangeLogs([]);
+    try {
+      localStorage.removeItem(CHANGE_LOGS_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.clearChangeLogs(current);
+      } catch (err) {
+        console.error('Cloud clear change logs failed:', err);
+      }
+    }
+  };
+
+  const commitRemarkChange = async (
+    id: string,
+    remarkValue: string,
+    stamp: { inspectedBy: string; inspectedAt: string },
+    actorRole: UserRole,
+  ) => {
+    const origin = remarkOriginalsRef.current[id];
+    delete remarkOriginalsRef.current[id];
+
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.updateItem(id, {
+          remark: remarkValue,
+          inspectedBy: stamp.inspectedBy,
+          inspectedAt: stamp.inspectedAt,
+        });
+      } catch (err) {
+        console.error('Cloud remark update failed:', err);
+      }
+    }
+
+    if (origin && origin.remark !== remarkValue) {
+      await recordChangeLog({
+        actor: stamp.inspectedBy || 'Admin',
+        actorRole,
+        action: 'remark_change',
+        target: origin.tuNo || id,
+        summary: `備註：「${origin.remark || '無'}」→「${remarkValue || '無'}」`,
+      });
+    }
+  };
+
+  const updateStatus = async (
+    id: string,
+    newStatus: QcStatus,
+    actorName: string,
+    actorRole: UserRole,
+  ) => {
+    const existing = data.find((item) => item.id === id);
+    const stamp = buildInspectionStamp(actorName);
+    setData((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        return (
+          sanitizeItem({
+            ...item,
+            status: newStatus,
+            inspectedBy: stamp.inspectedBy,
+            inspectedAt: stamp.inspectedAt,
+            updatedAt: stamp.inspectedAt,
+          }) || item
+        );
+      }),
+    );
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.updateItem(id, {
+          status: newStatus,
+          inspectedBy: stamp.inspectedBy,
+          inspectedAt: stamp.inspectedAt,
+        });
+      } catch (err) {
+        console.error('Cloud status update failed:', err);
+      }
+    }
+    if (existing && existing.status !== newStatus) {
+      await recordChangeLog({
+        actor: stamp.inspectedBy || 'Admin',
+        actorRole,
+        action: 'status_change',
+        target: existing.tuNo || id,
+        summary: `狀態：${getStatusConfig(existing.status).label} → ${getStatusConfig(newStatus).label}`,
+      });
+    }
+  };
+
+  const updateRemark = (
+    id: string,
+    newRemark: string,
+    actorName: string,
+    actorRole: UserRole,
+  ) => {
+    if (!remarkOriginalsRef.current[id]) {
+      const existing = data.find((item) => item.id === id);
+      remarkOriginalsRef.current[id] = {
+        tuNo: existing?.tuNo || id,
+        remark: existing?.remark || '',
+      };
+    }
+
+    const stamp = buildInspectionStamp(actorName);
+    setData((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              remark: newRemark,
+              inspectedBy: stamp.inspectedBy,
+              inspectedAt: stamp.inspectedAt,
+              updatedAt: stamp.inspectedAt,
+            }
+          : item,
+      ),
+    );
+    if (remarkTimersRef.current[id]) {
+      clearTimeout(remarkTimersRef.current[id]);
+    }
+    remarkTimersRef.current[id] = setTimeout(() => {
+      delete remarkTimersRef.current[id];
+      void commitRemarkChange(id, newRemark, stamp, actorRole);
+    }, 600);
+  };
+
+  const flushRemark = (
+    id: string,
+    currentRemark: string,
+    actorName: string,
+    actorRole: UserRole,
+  ) => {
+    if (remarkTimersRef.current[id]) {
+      clearTimeout(remarkTimersRef.current[id]);
+      delete remarkTimersRef.current[id];
+      void commitRemarkChange(id, currentRemark, buildInspectionStamp(actorName), actorRole);
+    }
+  };
+
+  const batchUpdateStatus = async (
+    targetIds: string[],
+    newStatus: QcStatus,
+    actorName: string,
+    actorRole: UserRole,
+  ) => {
+    const stamp = buildInspectionStamp(actorName);
+    setData((prev) =>
+      prev.map((item) => {
+        if (!targetIds.includes(item.id)) return item;
+        return (
+          sanitizeItem({
+            ...item,
+            status: newStatus,
+            inspectedBy: stamp.inspectedBy,
+            inspectedAt: stamp.inspectedAt,
+            updatedAt: stamp.inspectedAt,
+          }) || item
+        );
+      }),
+    );
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.updateBatchStatus(targetIds, newStatus, stamp);
+      } catch (err) {
+        console.error('Cloud batch update failed:', err);
+      }
+    }
+    await recordChangeLog({
+      actor: stamp.inspectedBy || 'Admin',
+      actorRole,
+      action: 'batch_status',
+      target: `批量 (${targetIds.length} 個點位)`,
+      summary: `批量更新狀態為「${getStatusConfig(newStatus).label}」`,
+    });
+  };
+
+  const batchUpdateInspectionMeta = async (
+    targetIds: string[],
+    fields: { targetDate?: string; inspectedBy?: string; inspectedAt?: string },
+  ) => {
+    if (!targetIds.length) return;
+    const nowIso = new Date().toISOString();
+    const patch: Partial<TuItem> = {};
+    if (fields.targetDate !== undefined) patch.targetDate = fields.targetDate;
+    if (fields.inspectedBy !== undefined) patch.inspectedBy = fields.inspectedBy;
+    if (fields.inspectedAt !== undefined) patch.inspectedAt = fields.inspectedAt;
+
+    setData((prev) =>
+      prev.map((item) => {
+        if (!targetIds.includes(item.id)) return item;
+        return sanitizeItem({ ...item, ...patch, updatedAt: nowIso }) || item;
+      }),
+    );
+
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.updateBatchFields(targetIds, patch);
+      } catch (err) {
+        console.error('Cloud batch inspection meta update failed:', err);
+      }
+    }
+  };
+
+  const addItem = async (newItem: TuItem) => {
+    setData((prev) => [newItem, ...prev]);
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.saveItem(newItem);
+      } catch (err) {
+        console.error('Cloud add failed:', err);
+      }
+    }
+  };
+
+  const editItem = async (updated: TuItem) => {
+    setData((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.saveItem(updated);
+      } catch (err) {
+        console.error('Cloud update failed:', err);
+      }
+    }
+  };
+
+  const deleteItem = async (id: string) => {
+    setData((prev) => prev.filter((item) => item.id !== id));
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.deleteItem(id);
+      } catch (err) {
+        console.error('Cloud delete failed:', err);
+      }
+    }
+  };
+
+  const deleteItemsByIds = async (ids: string[]) => {
+    if (!ids.length) return;
+    const idSet = new Set(ids);
+    setData((prev) => prev.filter((item) => !idSet.has(item.id)));
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.deleteBatch(ids);
+      } catch (err) {
+        console.error('Cloud batch delete failed:', err);
+      }
+    }
+  };
+
+  const addImportRecords = async (records: ImportRecord[]) => {
+    if (!records.length) return;
+    setImportHistory((prev) => sortImportHistory([...records, ...prev]));
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.saveImportRecords(records);
+      } catch (err) {
+        console.error('Cloud save import history failed:', err);
+      }
+    }
+  };
+
+  const deleteImportRecord = async (id: string) => {
+    setImportHistory((prev) => prev.filter((rec) => rec.id !== id));
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.deleteImportRecord(id);
+      } catch (err) {
+        console.error('Cloud delete import record failed:', err);
+      }
+    }
+  };
+
+  const clearImportHistory = async () => {
+    const current = [...importHistory];
+    setImportHistory([]);
+    try {
+      localStorage.removeItem(IMPORT_HISTORY_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.clearImportHistory(current);
+      } catch (err) {
+        console.error('Cloud clear import history failed:', err);
+      }
+    }
+  };
+
+  const saveInspectors = async (names: string[]) => {
+    // Preserve exact order set by Admin while removing blanks & duplicates
+    const seen = new Set<string>();
+    const ordered: string[] = [];
+    for (const raw of names) {
+      const trimmed = raw.trim();
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        ordered.push(trimmed);
+      }
+    }
+    setQcInspectors(ordered);
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.saveInspectors(ordered);
+      } catch (err) {
+        console.error('Cloud save inspectors failed:', err);
+      }
+    }
+  };
+
+  const saveQuickRemarks = async (messages: string[]) => {
+    const seen = new Set<string>();
+    const ordered: string[] = [];
+    for (const raw of messages) {
+      const trimmed = raw.trim();
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        ordered.push(trimmed);
+      }
+    }
+    setQuickRemarks(ordered);
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.saveQuickRemarks(ordered);
+      } catch (err) {
+        console.error('Cloud save quick remarks failed:', err);
+      }
+    }
+  };
+
+  const appendItems = async (freshItems: TuItem[]) => {
+    setData((prev) => [...prev, ...freshItems]);
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.saveBatch(freshItems);
+      } catch (err) {
+        console.error('Cloud batch save failed:', err);
+      }
+    }
+  };
+
+  const replaceAllItems = async (currentItems: TuItem[], restoredItems: TuItem[]) => {
+    setData(restoredItems);
+    if (isFirebaseConfigured) {
+      await firebaseOps.replaceAll(currentItems, restoredItems);
+    }
+  };
+
+  const clearAllItems = async (itemsToDelete: TuItem[]) => {
+    setData([]);
+    try {
+      localStorage.removeItem(DATA_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.clearAll(itemsToDelete);
+      } catch (err) {
+        console.error('Cloud clear failed:', err);
+      }
+    }
+  };
+
+  return {
+    data,
+    importHistory,
+    changeLogs,
+    qcInspectors,
+    quickRemarks,
+    isCloudConnected,
+    isSyncing,
+    recordChangeLog,
+    clearChangeLogs,
+    updateStatus,
+    updateRemark,
+    flushRemark,
+    batchUpdateStatus,
+    batchUpdateInspectionMeta,
+    addItem,
+    editItem,
+    deleteItem,
+    deleteItemsByIds,
+    addImportRecords,
+    deleteImportRecord,
+    clearImportHistory,
+    saveInspectors,
+    saveQuickRemarks,
+    appendItems,
+    replaceAllItems,
+    clearAllItems,
+  };
+};

@@ -1,168 +1,481 @@
-import { initializeApp, getApps, getApp } from "firebase/app";
-import { getAuth, signInAnonymously, signInWithCustomToken, Auth } from "firebase/auth";
-import { 
-  getFirestore, 
-  collection, 
-  doc, 
-  onSnapshot, 
-  setDoc, 
-  updateDoc, 
-  deleteDoc, 
+import { initializeApp, type FirebaseApp, type FirebaseOptions } from 'firebase/app';
+import {
+  browserSessionPersistence,
+  getAuth,
+  onAuthStateChanged,
+  setPersistence,
+  signInAnonymously,
+  signInWithEmailAndPassword,
+  signOut,
+  type Auth,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getFirestore,
+  onSnapshot,
+  setDoc,
+  updateDoc,
   writeBatch,
-  Firestore 
-} from "firebase/firestore";
-import { TuItem, QcStatus } from "../types";
+  type Firestore,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import type { ChangeLogEntry, ImportRecord, QcStatus, TuItem, UserRole } from '../types/qc';
+import { resolveRoleFromAuthUser } from '../utils/permissions';
 
 declare global {
   interface Window {
-    VERCEL_ENV_VARS?: {
-      FIREBASE_API_KEY?: string;
-      FIREBASE_AUTH_DOMAIN?: string;
-      FIREBASE_PROJECT_ID?: string;
-      FIREBASE_STORAGE_BUCKET?: string;
-      FIREBASE_MESSAGING_SENDER_ID?: string;
-      FIREBASE_APP_ID?: string;
-    };
     __firebase_config?: string;
     __app_id?: string;
-    __initial_auth_token?: string;
   }
 }
 
-let authInstance: Auth | null = null;
-let dbInstance: Firestore | null = null;
-let currentAppId = "mgps-qc-tracker-app";
-
-export const getFirebaseConfig = () => {
-  const env = ((import.meta as any).env || {}) as Record<string, string | undefined>;
-  const vercel = window.VERCEL_ENV_VARS || {};
-
-  const customConfig = {
-    apiKey: env.VITE_FIREBASE_API_KEY || env.FIREBASE_API_KEY || vercel.FIREBASE_API_KEY,
-    authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || env.FIREBASE_AUTH_DOMAIN || vercel.FIREBASE_AUTH_DOMAIN,
-    projectId: env.VITE_FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID || vercel.FIREBASE_PROJECT_ID,
-    storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || env.FIREBASE_STORAGE_BUCKET || vercel.FIREBASE_STORAGE_BUCKET,
-    messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || env.FIREBASE_MESSAGING_SENDER_ID || vercel.FIREBASE_MESSAGING_SENDER_ID,
-    appId: env.VITE_FIREBASE_APP_ID || env.FIREBASE_APP_ID || vercel.FIREBASE_APP_ID
-  };
-
-  if (customConfig && customConfig.apiKey) {
-    return customConfig;
+const getFirebaseConfig = (): {
+  config: FirebaseOptions | null;
+  appId: string;
+} => {
+  const envApiKey = import.meta.env.VITE_FIREBASE_API_KEY;
+  if (envApiKey) {
+    const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID || '';
+    const config: FirebaseOptions = {
+      apiKey: envApiKey,
+      authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+      projectId,
+      storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+      messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+      appId: import.meta.env.VITE_FIREBASE_APP_ID,
+    };
+    const appId = import.meta.env.VITE_APP_ID || projectId || 'mgps-qc-tracker-app';
+    return { config, appId };
   }
 
-  if (typeof window.__firebase_config !== "undefined" && window.__firebase_config) {
+  if (typeof window !== 'undefined' && window.__firebase_config) {
     try {
-      return JSON.parse(window.__firebase_config);
-    } catch (e) {
-      return null;
+      const parsed = JSON.parse(window.__firebase_config) as FirebaseOptions;
+      const appId = window.__app_id || parsed.projectId || 'mgps-qc-tracker-app';
+      return { config: parsed, appId };
+    } catch (err) {
+      console.warn('Failed to parse window.__firebase_config:', err);
     }
   }
 
-  return null;
+  return { config: null, appId: 'mgps-qc-tracker-app' };
 };
 
-const getPublicCollection = () => collection(dbInstance!, 'artifacts', currentAppId, 'public', 'data', 'tu_items');
-const getPublicDoc = (docId: string) => doc(dbInstance!, 'artifacts', currentAppId, 'public', 'data', 'tu_items', docId);
+const ADMIN_EMAIL = import.meta.env.VITE_ADMIN_EMAIL || 'admin@mgps.local';
+const QC_EMAIL = import.meta.env.VITE_QC_EMAIL || 'qc@mgps.local';
 
-export const initFirebaseDB = async (
-  onDataUpdate: (items: any[]) => void,
-  onError?: (error: any) => void
-): Promise<(() => void) | null> => {
-  const config = getFirebaseConfig();
-  if (!config || !config.apiKey) {
-    return null;
+let appInstance: FirebaseApp | null = null;
+let authInstance: Auth | null = null;
+let dbInstance: Firestore | null = null;
+let resolvedAppId = 'mgps-qc-tracker-app';
+
+const { config, appId } = getFirebaseConfig();
+resolvedAppId = appId;
+
+if (config) {
+  try {
+    appInstance = initializeApp(config);
+    authInstance = getAuth(appInstance);
+    dbInstance = getFirestore(appInstance);
+  } catch (err) {
+    console.warn('Firebase initialization failed:', err);
+  }
+}
+
+export const isFirebaseConfigured = Boolean(appInstance && authInstance && dbInstance);
+
+const getPublicCollection = () => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return collection(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'tu_items');
+};
+
+const getPublicDoc = (docId: string) => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return doc(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'tu_items', docId);
+};
+
+const getImportHistoryCollection = () => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return collection(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'import_history');
+};
+
+const getImportHistoryDoc = (docId: string) => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return doc(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'import_history', docId);
+};
+
+const getChangeLogsCollection = () => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return collection(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'change_logs');
+};
+
+const getChangeLogDoc = (docId: string) => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return doc(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'change_logs', docId);
+};
+
+const getInspectorsDoc = () => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return doc(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'app_config', 'inspectors');
+};
+
+const getQuickRemarksDoc = () => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return doc(
+    dbInstance,
+    'artifacts',
+    resolvedAppId,
+    'public',
+    'data',
+    'app_config',
+    'quick_remarks',
+  );
+};
+
+const mapAuthErrorMessage = (err: unknown): string => {
+  const code =
+    err && typeof err === 'object' && 'code' in err ? String((err as { code: unknown }).code) : '';
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  ) {
+    return '密碼錯誤或尚未於 Firebase 建立對應角色帳號';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return '請先於 Firebase Console 啟用 Email/Password 與匿名登入';
+  }
+  if (code === 'auth/too-many-requests') {
+    return '嘗試次數過多，請稍後再試';
+  }
+  if (code === 'auth/network-request-failed') {
+    return '網路連線異常，請確認網路狀態';
+  }
+  return '登入失敗，請稍後再試';
+};
+
+export const subscribeAuthState = (onChange: (role: UserRole | null) => void): Unsubscribe => {
+  if (!authInstance) {
+    onChange(null);
+    return () => {};
+  }
+
+  return onAuthStateChanged(authInstance, (user) => {
+    const resolved = resolveRoleFromAuthUser(user, ADMIN_EMAIL, QC_EMAIL);
+    onChange(resolved);
+  });
+};
+
+export const loginWithRole = async (role: UserRole, password = ''): Promise<UserRole> => {
+  if (!authInstance) {
+    throw new Error('Firebase 尚未設定');
   }
 
   try {
-    const app = getApps().length > 0 ? getApp() : initializeApp(config);
-    authInstance = getAuth(app);
-    dbInstance = getFirestore(app);
-    currentAppId = config.projectId || (window.__app_id || 'mgps-qc-tracker-app');
+    // Session-only persistence: new tab / reopened browser always lands on login homepage,
+    // while same-tab F5 refresh preserves the active session.
+    await setPersistence(authInstance, browserSessionPersistence);
 
-    const initialAuthToken = typeof window.__initial_auth_token !== 'undefined' ? window.__initial_auth_token : null;
-    if (initialAuthToken) {
-      await signInWithCustomToken(authInstance, initialAuthToken);
-    } else {
+    if (role === 'guest') {
       await signInAnonymously(authInstance);
+      return 'guest';
     }
 
-    const unsubscribe = onSnapshot(getPublicCollection(), (snapshot) => {
-      const items: any[] = [];
-      snapshot.forEach((docSnapshot) => {
-        items.push({ id: docSnapshot.id, ...docSnapshot.data() });
-      });
-      onDataUpdate(items);
-    }, (error) => {
-      console.error("Firestore Snapshot Listener Error:", error);
-      if (onError) onError(error);
-    });
-
-    return unsubscribe;
+    const email = role === 'admin' ? ADMIN_EMAIL : QC_EMAIL;
+    await signInWithEmailAndPassword(authInstance, email, password);
+    return role;
   } catch (err) {
-    console.error("Firebase Auth / Connection Error:", err);
-    if (onError) onError(err);
-    return null;
+    throw new Error(mapAuthErrorMessage(err));
   }
 };
 
-export const FirebaseOps = {
-  saveItem: async (item: TuItem) => {
+export const logoutFirebase = async (): Promise<void> => {
+  if (!authInstance) return;
+  await signOut(authInstance);
+};
+
+export interface FirestoreSubscriptionCallbacks {
+  onDataUpdate: (items: Record<string, unknown>[]) => void;
+  onImportHistoryUpdate: (records: Record<string, unknown>[]) => void;
+  onChangeLogsUpdate: (logs: Record<string, unknown>[]) => void;
+  onInspectorsUpdate: (names: string[]) => void;
+  onQuickRemarksUpdate: (messages: string[]) => void;
+  onError?: (error: unknown) => void;
+}
+
+export const subscribeFirestoreData = (
+  role: UserRole,
+  callbacks: FirestoreSubscriptionCallbacks,
+): Unsubscribe => {
+  if (!authInstance?.currentUser || !dbInstance) {
+    return () => {};
+  }
+
+  const unsubs: Unsubscribe[] = [];
+
+  unsubs.push(
+    onSnapshot(
+      getPublicCollection(),
+      (snapshot) => {
+        const items: Record<string, unknown>[] = [];
+        snapshot.forEach((docSnap) => {
+          items.push({ id: docSnap.id, ...docSnap.data() });
+        });
+        callbacks.onDataUpdate(items);
+      },
+      (error) => {
+        console.error('Firestore Snapshot Listener Error:', error);
+        callbacks.onError?.(error);
+      },
+    ),
+  );
+
+  unsubs.push(
+    onSnapshot(
+      getInspectorsDoc(),
+      (docSnap) => {
+        if (docSnap.exists()) {
+          const raw = docSnap.data();
+          const names = Array.isArray(raw.names)
+            ? raw.names.map((n) => String(n || '').trim()).filter(Boolean)
+            : [];
+          callbacks.onInspectorsUpdate(names);
+        } else {
+          callbacks.onInspectorsUpdate([]);
+        }
+      },
+      (error) => {
+        console.error('Firestore Inspectors Listener Error:', error);
+      },
+    ),
+  );
+
+  unsubs.push(
+    onSnapshot(
+      getQuickRemarksDoc(),
+      (docSnap) => {
+        if (docSnap.exists()) {
+          const raw = docSnap.data();
+          const messages = Array.isArray(raw.messages)
+            ? raw.messages.map((m) => String(m || '').trim()).filter(Boolean)
+            : [];
+          callbacks.onQuickRemarksUpdate(messages);
+        } else {
+          callbacks.onQuickRemarksUpdate([]);
+        }
+      },
+      (error) => {
+        console.error('Firestore Quick Remarks Listener Error:', error);
+      },
+    ),
+  );
+
+  if (role === 'admin') {
+    unsubs.push(
+      onSnapshot(
+        getImportHistoryCollection(),
+        (snapshot) => {
+          const records: Record<string, unknown>[] = [];
+          snapshot.forEach((docSnap) => {
+            records.push({ id: docSnap.id, ...docSnap.data() });
+          });
+          callbacks.onImportHistoryUpdate(records);
+        },
+        (error) => {
+          console.error('Firestore Import History Listener Error:', error);
+        },
+      ),
+    );
+
+    unsubs.push(
+      onSnapshot(
+        getChangeLogsCollection(),
+        (snapshot) => {
+          const logs: Record<string, unknown>[] = [];
+          snapshot.forEach((docSnap) => {
+            logs.push({ id: docSnap.id, ...docSnap.data() });
+          });
+          callbacks.onChangeLogsUpdate(logs);
+        },
+        (error) => {
+          console.error('Firestore Change Logs Listener Error:', error);
+        },
+      ),
+    );
+  }
+
+  return () => {
+    unsubs.forEach((unsub) => unsub());
+  };
+};
+
+const CHUNK_SIZE = 200;
+
+export const firebaseOps = {
+  saveItem: async (item: TuItem): Promise<void> => {
     if (!authInstance?.currentUser || !dbInstance) return;
-    const ref = getPublicDoc(item.id);
-    await setDoc(ref, item, { merge: true });
+    await setDoc(getPublicDoc(item.id), item, { merge: true });
   },
 
-  updateItem: async (id: string, fields: Partial<TuItem>) => {
+  updateItem: async (id: string, fields: Partial<TuItem>): Promise<void> => {
     if (!authInstance?.currentUser || !dbInstance) return;
-    const ref = getPublicDoc(id);
-    await updateDoc(ref, { ...fields, updatedAt: new Date().toISOString() });
+    await updateDoc(getPublicDoc(id), { ...fields, updatedAt: new Date().toISOString() });
   },
 
-  deleteItem: async (id: string) => {
+  deleteItem: async (id: string): Promise<void> => {
     if (!authInstance?.currentUser || !dbInstance) return;
-    const ref = getPublicDoc(id);
-    await deleteDoc(ref);
+    await deleteDoc(getPublicDoc(id));
   },
 
-  saveBatch: async (items: TuItem[]) => {
-    if (!authInstance?.currentUser || !dbInstance || !items.length) return;
-    const CHUNK_SIZE = 200;
-    for (let i = 0; i < items.length; i += CHUNK_SIZE) {
-      const chunk = items.slice(i, i + CHUNK_SIZE);
-      const batch = writeBatch(dbInstance);
-      chunk.forEach(item => {
-        const ref = getPublicDoc(item.id);
-        batch.set(ref, item, { merge: true });
-      });
-      await batch.commit();
-    }
-  },
-
-  updateBatchStatus: async (ids: string[], newStatus: QcStatus) => {
+  deleteBatch: async (ids: string[]): Promise<void> => {
     if (!authInstance?.currentUser || !dbInstance || !ids.length) return;
-    const CHUNK_SIZE = 200;
     for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
       const chunk = ids.slice(i, i + CHUNK_SIZE);
       const batch = writeBatch(dbInstance);
-      chunk.forEach(id => {
-        const ref = getPublicDoc(id);
-        batch.update(ref, { status: newStatus, updatedAt: new Date().toISOString() });
+      chunk.forEach((id) => batch.delete(getPublicDoc(id)));
+      await batch.commit();
+    }
+  },
+
+  saveImportRecords: async (records: ImportRecord[]): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance || !records.length) return;
+    for (let i = 0; i < records.length; i += CHUNK_SIZE) {
+      const chunk = records.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(dbInstance);
+      chunk.forEach((rec) => {
+        const payload = { ...rec };
+        if (payload.error === undefined) delete payload.error;
+        batch.set(getImportHistoryDoc(rec.id), payload, { merge: true });
       });
       await batch.commit();
     }
   },
 
-  clearAll: async (items: TuItem[]) => {
-    if (!authInstance?.currentUser || !dbInstance || !items.length) return;
-    const CHUNK_SIZE = 200;
-    for (let i = 0; i < items.length; i += CHUNK_SIZE) {
-      const chunk = items.slice(i, i + CHUNK_SIZE);
+  deleteImportRecord: async (id: string): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance) return;
+    await deleteDoc(getImportHistoryDoc(id));
+  },
+
+  clearImportHistory: async (records: ImportRecord[]): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance || !records.length) return;
+    for (let i = 0; i < records.length; i += CHUNK_SIZE) {
+      const chunk = records.slice(i, i + CHUNK_SIZE);
       const batch = writeBatch(dbInstance);
-      chunk.forEach(item => {
-        const ref = getPublicDoc(item.id);
-        batch.delete(ref);
+      chunk.forEach((rec) => batch.delete(getImportHistoryDoc(rec.id)));
+      await batch.commit();
+    }
+  },
+
+  saveInspectors: async (names: string[]): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance) return;
+    await setDoc(
+      getInspectorsDoc(),
+      { names, updatedAt: new Date().toISOString() },
+      { merge: true },
+    );
+  },
+
+  saveQuickRemarks: async (messages: string[]): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance) return;
+    await setDoc(
+      getQuickRemarksDoc(),
+      { messages, updatedAt: new Date().toISOString() },
+      { merge: true },
+    );
+  },
+
+  addChangeLog: async (entry: ChangeLogEntry): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance) return;
+    await setDoc(getChangeLogDoc(entry.id), entry);
+  },
+
+  clearChangeLogs: async (entries: ChangeLogEntry[]): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance || !entries.length) return;
+    for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
+      const chunk = entries.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(dbInstance);
+      chunk.forEach((entry) => batch.delete(getChangeLogDoc(entry.id)));
+      await batch.commit();
+    }
+  },
+
+  updateBatchFields: async (ids: string[], fields: Partial<TuItem>): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance || !ids.length) return;
+    const nowIso = new Date().toISOString();
+    for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+      const chunk = ids.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(dbInstance);
+      chunk.forEach((id) => {
+        batch.update(getPublicDoc(id), { ...fields, updatedAt: nowIso });
       });
       await batch.commit();
     }
-  }
+  },
+
+  saveBatch: async (items: TuItem[]): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance || !items.length) return;
+    for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+      const chunk = items.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(dbInstance);
+      chunk.forEach((item) => {
+        batch.set(getPublicDoc(item.id), item, { merge: true });
+      });
+      await batch.commit();
+    }
+  },
+
+  updateBatchStatus: async (
+    ids: string[],
+    newStatus: QcStatus,
+    stamp: { inspectedBy: string; inspectedAt: string },
+  ): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance || !ids.length) return;
+    const nowIso = new Date().toISOString();
+    for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+      const chunk = ids.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(dbInstance);
+      chunk.forEach((id) => {
+        batch.update(getPublicDoc(id), {
+          status: newStatus,
+          inspectedBy: stamp.inspectedBy,
+          inspectedAt: stamp.inspectedAt,
+          updatedAt: nowIso,
+        });
+      });
+      await batch.commit();
+    }
+  },
+
+  clearAll: async (items: TuItem[]): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance || !items.length) return;
+    for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+      const chunk = items.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(dbInstance);
+      chunk.forEach((item) => {
+        batch.delete(getPublicDoc(item.id));
+      });
+      await batch.commit();
+    }
+  },
+
+  replaceAll: async (currentItems: TuItem[], restoredItems: TuItem[]): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance) return;
+    const restoredIds = new Set(restoredItems.map((i) => i.id));
+    const toDelete = currentItems.filter((i) => !restoredIds.has(i.id));
+
+    for (let i = 0; i < toDelete.length; i += CHUNK_SIZE) {
+      const chunk = toDelete.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(dbInstance);
+      chunk.forEach((item) => batch.delete(getPublicDoc(item.id)));
+      await batch.commit();
+    }
+    for (let i = 0; i < restoredItems.length; i += CHUNK_SIZE) {
+      const chunk = restoredItems.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(dbInstance);
+      chunk.forEach((item) => batch.set(getPublicDoc(item.id), item));
+      await batch.commit();
+    }
+  },
 };

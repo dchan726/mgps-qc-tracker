@@ -1,0 +1,317 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, SearchX, X } from 'lucide-react';
+import {
+  DEFAULT_GROUP_LIMIT,
+  GROUP_DIMENSION_OPTIONS,
+  TABLE_SORT_OPTIONS,
+} from '../../config/constants';
+import type { QcStatus, TableGroupBy, TableSortBy, TuItem } from '../../types/qc';
+import { MultiFilterBar, type MultiFilterBarProps } from '../MultiFilterBar';
+import { GroupTable } from './GroupTable';
+
+interface TableTabProps {
+  searchQuery: string;
+  onSearchQueryChange: (q: string) => void;
+  groupBy: TableGroupBy;
+  onGroupByChange: (g: TableGroupBy) => void;
+  sortBy: TableSortBy;
+  onSortByChange: (s: TableSortBy) => void;
+  defaultCollapsed: boolean;
+  settingsVersion: number;
+  canInspect: boolean;
+  canManageData: boolean;
+  canViewInspectorName: boolean;
+  quickRemarks: string[];
+  filterBarProps: MultiFilterBarProps;
+  filteredCount: number;
+  groupedData: Record<string, TuItem[]>;
+  selectedIds: string[];
+  onClearSelection: () => void;
+  onSelectAllInGroup: (items: TuItem[], checked: boolean) => void;
+  onToggleItemSelect: (id: string, checked: boolean) => void;
+  onBatchStatus: (status: QcStatus) => void;
+  onOpenBatchAudit: () => void;
+  onStatusChange: (id: string, status: QcStatus) => void;
+  onRemarkChange: (id: string, remark: string) => void;
+  onRemarkBlur: (id: string, remark: string) => void;
+  onApplyQuickRemark: (id: string, nextRemark: string) => void;
+  onEditItem: (item: TuItem) => void;
+  onDeleteItem: (id: string) => void;
+}
+
+export function TableTab({
+  searchQuery,
+  onSearchQueryChange,
+  groupBy,
+  onGroupByChange,
+  sortBy,
+  onSortByChange,
+  defaultCollapsed,
+  settingsVersion,
+  canInspect,
+  canManageData,
+  canViewInspectorName,
+  quickRemarks,
+  filterBarProps,
+  filteredCount,
+  groupedData,
+  selectedIds,
+  onClearSelection,
+  onSelectAllInGroup,
+  onToggleItemSelect,
+  onBatchStatus,
+  onOpenBatchAudit,
+  onStatusChange,
+  onRemarkChange,
+  onRemarkBlur,
+  onApplyQuickRemark,
+  onEditItem,
+  onDeleteItem,
+}: TableTabProps) {
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [groupLimits, setGroupLimits] = useState<Record<string, number>>({});
+  const selectAllRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setCollapsedGroups({});
+  }, [defaultCollapsed, settingsVersion]);
+
+  const groupKeys = Object.keys(groupedData);
+  const allFilteredItems = useMemo(() => Object.values(groupedData).flat(), [groupedData]);
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedInFilteredCount = useMemo(
+    () => allFilteredItems.filter((item) => selectedIdSet.has(item.id)).length,
+    [allFilteredItems, selectedIdSet],
+  );
+  const allFilteredSelected =
+    allFilteredItems.length > 0 && selectedInFilteredCount === allFilteredItems.length;
+  const someFilteredSelected = selectedInFilteredCount > 0 && !allFilteredSelected;
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someFilteredSelected;
+    }
+  }, [someFilteredSelected]);
+
+  const isGroupCollapsed = (groupTitle: string): boolean =>
+    groupTitle in collapsedGroups ? collapsedGroups[groupTitle] : defaultCollapsed;
+
+  return (
+    <div className="space-y-4">
+      {/* Search, Filter & Multi-Select Toolbar */}
+      <div className="bg-white p-4 rounded-xl shadow-xs border border-slate-200 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Search Input Box */}
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+            <input
+              type="text"
+              placeholder="搜尋 TU 編號、AVSU、病房/設施或缺失備註..."
+              value={searchQuery}
+              onChange={(e) => onSearchQueryChange(e.target.value)}
+              className="w-full pl-9 pr-8 py-2 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => onSearchQueryChange('')}
+                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Grouping & Sorting Controls */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center space-x-1.5 bg-slate-50 p-1 rounded-lg border border-slate-200">
+              <span className="text-[11px] font-medium text-slate-500 px-1">分組:</span>
+              <select
+                value={groupBy}
+                onChange={(e) => onGroupByChange(e.target.value as TableGroupBy)}
+                className="bg-white border border-slate-300 rounded-md text-xs px-2 py-1 outline-none font-medium"
+              >
+                {GROUP_DIMENSION_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+                <option value="none">無分組</option>
+              </select>
+            </div>
+
+            <div className="flex items-center space-x-1.5 bg-slate-50 p-1 rounded-lg border border-slate-200">
+              <span className="text-[11px] font-medium text-slate-500 px-1">排序:</span>
+              <select
+                value={sortBy}
+                onChange={(e) => onSortByChange(e.target.value as TableSortBy)}
+                className="bg-white border border-slate-300 rounded-md text-xs px-2 py-1 outline-none font-medium"
+              >
+                {TABLE_SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Multi-Selection Filters Bar */}
+        <MultiFilterBar
+          {...filterBarProps}
+          rightActions={
+            <>
+              {canInspect && allFilteredItems.length > 0 && (
+                <label
+                  className={`flex items-center space-x-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer select-none transition ${
+                    allFilteredSelected || someFilteredSelected
+                      ? 'bg-sky-50 border-sky-300 text-sky-700'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    checked={allFilteredSelected}
+                    onChange={(e) => onSelectAllInGroup(allFilteredItems, e.target.checked)}
+                    className="rounded text-sky-600 focus:ring-sky-500"
+                  />
+                  <span>全部選取 ({allFilteredItems.length})</span>
+                </label>
+              )}
+
+              {groupKeys.length > 1 && (
+                <div className="flex items-center space-x-1 text-[11px] text-slate-500">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allExpanded: Record<string, boolean> = {};
+                      groupKeys.forEach((k) => {
+                        allExpanded[k] = false;
+                      });
+                      setCollapsedGroups(allExpanded);
+                    }}
+                    className="px-2 py-0.5 rounded hover:bg-slate-100 hover:text-slate-700 transition"
+                  >
+                    全部展開
+                  </button>
+                  <span>/</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allCollapsed: Record<string, boolean> = {};
+                      groupKeys.forEach((k) => {
+                        allCollapsed[k] = true;
+                      });
+                      setCollapsedGroups(allCollapsed);
+                    }}
+                    className="px-2 py-0.5 rounded hover:bg-slate-100 hover:text-slate-700 transition"
+                  >
+                    全部收合
+                  </button>
+                </div>
+              )}
+            </>
+          }
+        />
+
+        {/* Batch Actions Bar */}
+        {canInspect && selectedIds.length > 0 && (
+          <div className="bg-sky-900 text-white p-3 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 animate-fadeIn">
+            <span className="text-xs font-semibold">
+              已勾選{' '}
+              <u className="no-underline text-sky-300 font-bold px-1">{selectedIds.length}</u>{' '}
+              個點位，進行批量操作:
+            </span>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button
+                onClick={() => onBatchStatus('Pending')}
+                className="bg-slate-700 hover:bg-slate-600 px-3 py-1 rounded-lg font-medium transition"
+              >
+                設為「未開始」
+              </button>
+              <button
+                onClick={() => onBatchStatus('Completed')}
+                className="bg-emerald-600 hover:bg-emerald-500 px-3 py-1 rounded-lg font-medium transition"
+              >
+                設為「合格完成」
+              </button>
+              <button
+                onClick={() => onBatchStatus('Defect')}
+                className="bg-rose-600 hover:bg-rose-500 px-3 py-1 rounded-lg font-medium transition"
+              >
+                設為「有缺失」
+              </button>
+              {canManageData && (
+                <button
+                  onClick={onOpenBatchAudit}
+                  className="bg-indigo-600 hover:bg-indigo-500 px-3 py-1 rounded-lg font-medium transition"
+                >
+                  修改檢驗 / 預計日期
+                </button>
+              )}
+              <button
+                onClick={onClearSelection}
+                className="bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded-lg transition"
+              >
+                取消選擇
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Grouped TUs List Section */}
+      {groupKeys.length === 0 || filteredCount === 0 ? (
+        <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-12 text-center space-y-3">
+          <div className="w-12 h-12 bg-slate-100 text-slate-400 rounded-full flex items-center justify-center mx-auto">
+            <SearchX className="w-6 h-6" />
+          </div>
+          <h3 className="font-semibold text-slate-700">未找到符合條件的點位</h3>
+        </div>
+      ) : (
+        Object.entries(groupedData).map(([groupTitle, groupItems]) => {
+          const currentLimit = groupLimits[groupTitle] || DEFAULT_GROUP_LIMIT;
+          const collapsed = isGroupCollapsed(groupTitle);
+          return (
+            <GroupTable
+              key={groupTitle}
+              groupTitle={groupTitle}
+              groupItems={groupItems}
+              selectedIds={selectedIds}
+              isCollapsed={collapsed}
+              visibleLimit={currentLimit}
+              canInspect={canInspect}
+              canManageData={canManageData}
+              canViewInspectorName={canViewInspectorName}
+              quickRemarks={quickRemarks}
+              onToggleCollapse={() =>
+                setCollapsedGroups((prev) => ({
+                  ...prev,
+                  [groupTitle]: !collapsed,
+                }))
+              }
+              onSelectAllInGroup={onSelectAllInGroup}
+              onToggleItemSelect={onToggleItemSelect}
+              onShowMore={() =>
+                setGroupLimits((prev) => ({
+                  ...prev,
+                  [groupTitle]: currentLimit + DEFAULT_GROUP_LIMIT,
+                }))
+              }
+              onShowAll={() =>
+                setGroupLimits((prev) => ({ ...prev, [groupTitle]: groupItems.length }))
+              }
+              onStatusChange={onStatusChange}
+              onRemarkChange={onRemarkChange}
+              onRemarkBlur={onRemarkBlur}
+              onApplyQuickRemark={onApplyQuickRemark}
+              onEditItem={onEditItem}
+              onDeleteItem={onDeleteItem}
+            />
+          );
+        })
+      )}
+    </div>
+  );
+}

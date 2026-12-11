@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_APP_SETTINGS } from '../config/constants';
+import { sanitizeAppSettings } from '../utils/settings';
+
+describe('settings', () => {
+  it('returns default settings when raw input is null or invalid', () => {
+    expect(sanitizeAppSettings(null)).toEqual(DEFAULT_APP_SETTINGS);
+    expect(sanitizeAppSettings('corrupted')).toEqual(DEFAULT_APP_SETTINGS);
+  });
+
+  it('preserves valid custom settings including startup tab and split filter groups', () => {
+    const result = sanitizeAppSettings({
+      defaultTab: 'table',
+      dashboardGroupBy: 'floor',
+      dashboardSort: 'passRate_asc',
+      tableGroupBy: 'none',
+      tableSortBy: 'status',
+      defaultCollapsed: true,
+      dashboardDefaultFilters: {
+        gas: ['OXY'],
+        status: ['Defect', 'InvalidStatus'],
+        supply: ['T5/7F/AVSU701'],
+        tower: ['T5'],
+        floor: ['7/F'],
+      },
+      tableDefaultFilters: {
+        gas: ['VAC'],
+        status: ['Pending'],
+        supply: [],
+        tower: ['T4'],
+        floor: ['4/F'],
+      },
+    });
+
+    expect(result).toEqual({
+      defaultTab: 'table',
+      dashboardGroupBy: 'floor',
+      dashboardSort: 'passRate_asc',
+      tableGroupBy: 'none',
+      tableSortBy: 'status',
+      defaultCollapsed: true,
+      dashboardDefaultFilters: {
+        gas: ['OXY'],
+        status: ['Defect'],
+        schedule: [],
+        supply: ['T5/7F/AVSU701'],
+        tower: ['T5'],
+        floor: ['7/F'],
+      },
+      tableDefaultFilters: {
+        gas: ['VAC'],
+        status: ['Pending'],
+        schedule: [],
+        supply: [],
+        tower: ['T4'],
+        floor: ['4/F'],
+      },
+    });
+  });
+
+  it('migrates legacy flat defaultFilter* fields into both dashboard and table filters', () => {
+    const result = sanitizeAppSettings({
+      defaultFilterGas: ['OXY'],
+      defaultFilterStatus: ['Completed'],
+      defaultFilterFloor: ['4/F'],
+    });
+
+    expect(result.dashboardDefaultFilters).toEqual({
+      gas: ['OXY'],
+      status: ['Completed'],
+      schedule: [],
+      supply: [],
+      tower: [],
+      floor: ['4/F'],
+    });
+    expect(result.tableDefaultFilters).toEqual(result.dashboardDefaultFilters);
+    // Ensure separate array references so mutating one does not mutate the other
+    expect(result.tableDefaultFilters).not.toBe(result.dashboardDefaultFilters);
+  });
+
+  it('falls back to defaults when unknown tab, grouping, or sorting keys are provided', () => {
+    const result = sanitizeAppSettings({
+      defaultTab: 'settings',
+      dashboardGroupBy: 'facility',
+      dashboardSort: 'unknown_sort',
+      tableGroupBy: 'bad_group',
+      tableSortBy: 'facility',
+    });
+
+    expect(result.defaultTab).toBe(DEFAULT_APP_SETTINGS.defaultTab);
+    expect(result.dashboardGroupBy).toBe(DEFAULT_APP_SETTINGS.dashboardGroupBy);
+    expect(result.dashboardSort).toBe(DEFAULT_APP_SETTINGS.dashboardSort);
+    expect(result.tableGroupBy).toBe(DEFAULT_APP_SETTINGS.tableGroupBy);
+    expect(result.tableSortBy).toBe(DEFAULT_APP_SETTINGS.tableSortBy);
+  });
+});

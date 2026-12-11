@@ -1,25 +1,38 @@
-import React from 'react';
-import { LayoutGrid, Database, AlertCircle, ArrowRight } from 'lucide-react';
-import { GroupingAnalysisResult, GroupAnalysisItem } from '../types';
-import { getGasConfig, STATUS_MAP } from '../constants';
+import { AlertCircle, ArrowRight, Database, LayoutGrid, SearchX } from 'lucide-react';
+import {
+  DASHBOARD_SORT_OPTIONS,
+  GROUP_DIMENSION_OPTIONS,
+  getGasConfig,
+} from '../../config/constants';
+import type {
+  DashboardSortBy,
+  GroupAnalysisItem,
+  GroupDimension,
+  GroupingAnalysisResult,
+} from '../../types/qc';
+import { MultiFilterBar, type MultiFilterBarProps } from '../MultiFilterBar';
 
 interface DashboardTabProps {
+  dashboardGroupBy: GroupDimension;
+  onGroupByChange: (dim: GroupDimension) => void;
+  dashboardSort: DashboardSortBy;
+  onSortChange: (sort: DashboardSortBy) => void;
   groupingAnalysis: GroupingAnalysisResult;
-  dashboardGroupBy: string;
-  setDashboardGroupBy: (val: string) => void;
-  dashboardSort: string;
-  setDashboardSort: (val: string) => void;
-  onNavigateToGroup: (group: GroupAnalysisItem) => void;
+  onInspectGroup: (group: GroupAnalysisItem) => void;
+  hasAnyData: boolean;
+  filterBarProps: MultiFilterBarProps;
 }
 
-export const DashboardTab: React.FC<DashboardTabProps> = ({
-  groupingAnalysis,
+export function DashboardTab({
   dashboardGroupBy,
-  setDashboardGroupBy,
+  onGroupByChange,
   dashboardSort,
-  setDashboardSort,
-  onNavigateToGroup,
-}) => {
+  onSortChange,
+  groupingAnalysis,
+  onInspectGroup,
+  hasAnyData,
+  filterBarProps,
+}: DashboardTabProps) {
   return (
     <div className="space-y-6">
       {/* Grouping Analysis Control Panel */}
@@ -28,66 +41,25 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           <div>
             <h2 className="font-bold text-slate-800 text-base flex items-center space-x-2">
               <LayoutGrid className="w-5 h-5 text-sky-600" />
-              <span>進度統計分析 (Progress Breakdown Analytics)</span>
+              <span>進度統計分析</span>
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              自訂分析維度與排序方式以找出進度落後或缺失集中的區域
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             {/* Grouping Dimension Switcher */}
-            <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl text-xs font-medium border border-slate-200">
-              <button
-                onClick={() => setDashboardGroupBy("supply")}
-                className={`px-3 py-1.5 rounded-lg transition ${
-                  dashboardGroupBy === "supply"
-                    ? "bg-white text-sky-700 shadow-xs font-semibold"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
+            <div className="flex items-center space-x-2">
+              <span className="text-xs font-medium text-slate-500 whitespace-nowrap">分組:</span>
+              <select
+                value={dashboardGroupBy}
+                onChange={(e) => onGroupByChange(e.target.value as GroupDimension)}
+                className="bg-white border border-slate-300 rounded-lg text-xs px-2.5 py-1.5 focus:ring-2 focus:ring-sky-500 outline-none"
               >
-                依 AVSU 閥箱
-              </button>
-              <button
-                onClick={() => setDashboardGroupBy("tower")}
-                className={`px-3 py-1.5 rounded-lg transition ${
-                  dashboardGroupBy === "tower"
-                    ? "bg-white text-sky-700 shadow-xs font-semibold"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                依大樓/座 (Tower)
-              </button>
-              <button
-                onClick={() => setDashboardGroupBy("gasType")}
-                className={`px-3 py-1.5 rounded-lg transition ${
-                  dashboardGroupBy === "gasType"
-                    ? "bg-white text-sky-700 shadow-xs font-semibold"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                依氣體種類
-              </button>
-              <button
-                onClick={() => setDashboardGroupBy("facility")}
-                className={`px-3 py-1.5 rounded-lg transition ${
-                  dashboardGroupBy === "facility"
-                    ? "bg-white text-sky-700 shadow-xs font-semibold"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                依設施/病房
-              </button>
-              <button
-                onClick={() => setDashboardGroupBy("status")}
-                className={`px-3 py-1.5 rounded-lg transition ${
-                  dashboardGroupBy === "status"
-                    ? "bg-white text-sky-700 shadow-xs font-semibold"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                依 QC 狀態
-              </button>
+                {GROUP_DIMENSION_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {/* Sorting Switcher */}
@@ -95,29 +67,33 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <span className="text-xs font-medium text-slate-500 whitespace-nowrap">排序:</span>
               <select
                 value={dashboardSort}
-                onChange={(e) => setDashboardSort(e.target.value)}
+                onChange={(e) => onSortChange(e.target.value as DashboardSortBy)}
                 className="bg-white border border-slate-300 rounded-lg text-xs px-2.5 py-1.5 focus:ring-2 focus:ring-sky-500 outline-none"
               >
-                <option value="total_desc">點位數量 (多 → 少)</option>
-                <option value="total_asc">點位數量 (少 → 多)</option>
-                <option value="passRate_desc">合格率 (高 → 低)</option>
-                <option value="passRate_asc">合格率 (低 → 高)</option>
-                <option value="defect_desc">缺失數量 (多 → 少)</option>
-                <option value="name_asc">區域名稱 (A - Z)</option>
+                {DASHBOARD_SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
         </div>
 
+        {/* Multi-Selection Filters Bar */}
+        <MultiFilterBar {...filterBarProps} />
+
         {/* High Level Analytical Insights Bar */}
         {groupingAnalysis.totalGroups > 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-3 border-t border-slate-100 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-100 text-xs">
             <div className="bg-sky-50/60 border border-sky-100 rounded-lg p-2.5 flex items-center justify-between">
               <span className="text-slate-600">
-                分析群組總數: <strong className="text-sky-800">{groupingAnalysis.totalGroups} 個組</strong>
+                分析群組總數:{' '}
+                <strong className="text-sky-800">{groupingAnalysis.totalGroups} 個組</strong>
               </span>
               <span className="text-slate-500">
-                平均合格率: <strong className="text-sky-800">{groupingAnalysis.avgPassRate}%</strong>
+                平均合格率:{' '}
+                <strong className="text-sky-800">{groupingAnalysis.avgPassRate}%</strong>
               </span>
             </div>
 
@@ -138,6 +114,15 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   : '目前無缺失'}
               </span>
             </div>
+
+            <div className="bg-slate-100/80 border border-slate-200 rounded-lg p-2.5 flex items-center justify-between">
+              <span className="text-slate-600">未開始最多群組:</span>
+              <span className="font-semibold text-slate-800 truncate max-w-[150px]">
+                {groupingAnalysis.pendingGroup && groupingAnalysis.pendingGroup.pending > 0
+                  ? `${groupingAnalysis.pendingGroup.name} (${groupingAnalysis.pendingGroup.pendingRate}%)`
+                  : '目前無未開始'}
+              </span>
+            </div>
           </div>
         )}
       </div>
@@ -146,12 +131,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       {groupingAnalysis.groups.length === 0 ? (
         <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-12 text-center space-y-3">
           <div className="w-12 h-12 bg-slate-100 text-slate-400 rounded-full flex items-center justify-center mx-auto">
-            <Database className="w-6 h-6" />
+            {hasAnyData ? <SearchX className="w-6 h-6" /> : <Database className="w-6 h-6" />}
           </div>
-          <h3 className="font-semibold text-slate-700">尚未有任何測試資料</h3>
-          <p className="text-xs text-slate-400 max-w-sm mx-auto">
-            您可以切換至「匯入多份 PDF 檔案」頁籤匯入現場圖紙清單，或是點擊上方「新增點位」按鈕。
-          </p>
+          <h3 className="font-semibold text-slate-700">
+            {hasAnyData ? '未找到符合篩選條件的點位' : '尚未有任何測試資料'}
+          </h3>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -171,7 +155,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                         return (
                           <span
                             key={g}
-                            className={`text-[10px] px-1.5 py-0.2 rounded border font-semibold ${cfg.badge}`}
+                            className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold ${cfg.badge}`}
                           >
                             {g}
                           </span>
@@ -191,27 +175,21 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                     <span className="font-bold text-emerald-700">{group.passRate}%</span>
                   </div>
                   <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden flex">
-                    <div className="bg-emerald-500 h-2" style={{ width: `${group.passRate}%` }}></div>
-                    <div
-                      className="bg-amber-400 h-2"
-                      style={{ width: `${group.total > 0 ? (group.inProgress / group.total) * 100 : 0}%` }}
-                    ></div>
+                    <div className="bg-emerald-500 h-2" style={{ width: `${group.passRate}%` }} />
                     <div
                       className="bg-rose-500 h-2"
-                      style={{ width: `${group.total > 0 ? (group.defect / group.total) * 100 : 0}%` }}
-                    ></div>
+                      style={{
+                        width: `${group.total > 0 ? (group.defect / group.total) * 100 : 0}%`,
+                      }}
+                    />
                   </div>
                 </div>
 
                 {/* Status Counts Breakdown Grid */}
-                <div className="grid grid-cols-4 gap-1.5 text-center my-3 text-[11px]">
+                <div className="grid grid-cols-3 gap-1.5 text-center my-3 text-[11px]">
                   <div className="bg-emerald-50 text-emerald-800 p-1.5 rounded-lg border border-emerald-100">
                     <div className="text-[10px] text-emerald-600">合格</div>
                     <div className="font-bold text-xs">{group.completed}</div>
-                  </div>
-                  <div className="bg-amber-50 text-amber-800 p-1.5 rounded-lg border border-amber-100">
-                    <div className="text-[10px] text-amber-600">進行中</div>
-                    <div className="font-bold text-xs">{group.inProgress}</div>
                   </div>
                   <div className="bg-rose-50 text-rose-800 p-1.5 rounded-lg border border-rose-100">
                     <div className="text-[10px] text-rose-600">缺失</div>
@@ -223,6 +201,35 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   </div>
                 </div>
 
+                {/* Schedule Performance Strip (when targetDate is configured in group) */}
+                {group.scheduledTotal > 0 && (
+                  <div className="my-2.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-[11px] space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 font-medium">準時完成率</span>
+                      <span className="font-bold text-teal-700">
+                        {group.onTimeRate !== null ? `${group.onTimeRate}%` : '—'}
+                        <span className="font-normal text-slate-400 ml-1">
+                          ({group.onTime}/{group.evaluatedCount})
+                        </span>
+                      </span>
+                    </div>
+                    {group.delayed > 0 ? (
+                      <div className="flex items-center justify-between text-rose-700 font-semibold">
+                        <span>
+                          延誤 {group.delayedRate}% ({group.delayed} 點)
+                        </span>
+                        <span>
+                          平均 {group.avgDelayDays} 天 / 最長 {group.maxDelayDays} 天
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="text-emerald-700 font-medium">
+                        {group.onTime > 0 ? '已評估點位全部準時' : `尚有 ${group.upcoming} 點未到期`}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Defect Preview Section */}
                 {group.defectsList.length > 0 && (
                   <div className="mt-3 pt-3 border-t border-rose-100 bg-rose-50/40 p-2.5 rounded-lg">
@@ -231,10 +238,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                       <span>缺失跟進事項 ({group.defectsList.length}):</span>
                     </div>
                     <ul className="space-y-1">
-                      {group.defectsList.slice(0, 2).map((def, idx) => (
-                        <li key={idx} className="text-[10px] text-rose-700 flex justify-between truncate">
+                      {group.defectsList.slice(0, 2).map((def) => (
+                        <li
+                          key={def.id}
+                          className="text-[10px] text-rose-700 flex justify-between truncate"
+                        >
                           <span className="font-mono font-semibold">{def.tuNo}:</span>
-                          <span className="truncate ml-1">{def.remark || "未備註缺失細節"}</span>
+                          <span className="truncate ml-1">{def.remark || '未備註缺失細節'}</span>
                         </li>
                       ))}
                       {group.defectsList.length > 2 && (
@@ -250,7 +260,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               {/* Quick View Button */}
               <div className="mt-4 pt-3 border-t border-slate-100">
                 <button
-                  onClick={() => onNavigateToGroup(group)}
+                  onClick={() => onInspectGroup(group)}
                   className="w-full py-1.5 bg-slate-50 hover:bg-sky-50 text-sky-700 hover:text-sky-800 rounded-lg text-xs font-semibold transition border border-slate-200 hover:border-sky-200 flex items-center justify-center space-x-1"
                 >
                   <span>查看詳細點位清單</span>
@@ -263,4 +273,4 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       )}
     </div>
   );
-};
+}

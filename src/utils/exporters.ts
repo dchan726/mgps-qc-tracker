@@ -1,0 +1,133 @@
+import { SCHEDULE_STATUS_MAP, getStatusConfig } from '../config/constants';
+import type { QcPerformanceRow, TuItem } from '../types/qc';
+import { cleanSupplyZone, sanitizeItem } from './normalizers';
+import { evaluateItemSchedule } from './schedule';
+
+const triggerFileDownload = (blob: Blob, filename: string) => {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+};
+
+export const exportItemsToCsv = (data: TuItem[]): void => {
+  const headers = [
+    'Floor/Location',
+    'Supply AVSU Zone',
+    'Gas Type',
+    'SoA Item Code',
+    'Facility Description',
+    'Terminal Unit (TU) / NIST No.',
+    'NIST Connector No.',
+    'QC Status',
+    'Target Date',
+    'Schedule Status',
+    'Delay Days',
+    'QC Remark / Defect Notes',
+    'Inspected By',
+    'Inspected At',
+    'Source PDF File',
+    'Last Updated',
+  ];
+
+  const rows = data.map((d) => {
+    const sched = evaluateItemSchedule(d);
+    return [
+      `"${d.floor || ''}"`,
+      `"${cleanSupplyZone(d.supply, d.tuNo)}"`,
+      `"${d.gasType || ''}"`,
+      `"${d.soaItem || ''}"`,
+      `"${d.facility || ''}"`,
+      `"${d.tuNo || ''}"`,
+      `"${d.nistNo || ''}"`,
+      `"${getStatusConfig(d.status).label}"`,
+      `"${d.targetDate || ''}"`,
+      `"${SCHEDULE_STATUS_MAP[sched.status].label}"`,
+      String(sched.delayDays),
+      `"${(d.remark || '').replace(/"/g, '""')}"`,
+      `"${(d.inspectedBy || '').replace(/"/g, '""')}"`,
+      `"${d.inspectedAt ? new Date(d.inspectedAt).toLocaleString('zh-HK') : ''}"`,
+      `"${d.fileName || ''}"`,
+      `"${d.updatedAt ? new Date(d.updatedAt).toLocaleString('zh-HK') : ''}"`,
+    ];
+  });
+
+  const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  triggerFileDownload(blob, `MGPS_TU_QC_Report_${new Date().toISOString().slice(0, 10)}.csv`);
+};
+
+export const exportQcStatsToCsv = (rows: QcPerformanceRow[]): void => {
+  const headers = [
+    'QC Inspector',
+    'Inspected TU Total',
+    'Completed',
+    'Defect',
+    'Work Days',
+    'Avg TU / Day',
+    'Last Inspected At',
+  ];
+
+  const csvRows = rows.map((r) => [
+    `"${r.inspector.replace(/"/g, '""')}"`,
+    String(r.inspectedTotal),
+    String(r.completed),
+    String(r.defect),
+    String(r.workDays),
+    String(r.avgPerDay),
+    `"${r.lastInspectedAt ? new Date(r.lastInspectedAt).toLocaleString('zh-HK') : ''}"`,
+  ]);
+
+  const csvContent =
+    '\uFEFF' + [headers.join(','), ...csvRows.map((r) => r.join(','))].join('\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  triggerFileDownload(blob, `MGPS_QC_Stats_${new Date().toISOString().slice(0, 10)}.csv`);
+};
+
+export const exportBackupToJson = (data: TuItem[]): void => {
+  const payload = {
+    app: 'MGPS_TU_QC_Tracker',
+    version: 'v8',
+    exportedAt: new Date().toISOString(),
+    count: data.length,
+    items: data,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json;charset=utf-8;',
+  });
+  const ts = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16);
+  triggerFileDownload(blob, `MGPS_QC_Backup_${ts}.json`);
+};
+
+export const parseBackupJsonText = (
+  text: string,
+): { items: TuItem[]; error?: undefined } | { items?: undefined; error: string } => {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const rawItems = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && Array.isArray((parsed as { items?: unknown }).items)
+        ? (parsed as { items: unknown[] }).items
+        : null;
+
+    if (!rawItems) {
+      return { error: '備份檔格式無效：找不到點位清單' };
+    }
+
+    const sanitized = rawItems
+      .map(sanitizeItem)
+      .filter((item): item is TuItem => item !== null);
+
+    if (sanitized.length === 0) {
+      return { error: '備份檔中沒有有效的點位資料' };
+    }
+
+    return { items: sanitized };
+  } catch {
+    return { error: '讀取 JSON 備份檔失敗，請確認檔案未損毀' };
+  }
+};

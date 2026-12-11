@@ -1,0 +1,220 @@
+import type {
+  AppSettings,
+  DashboardSortBy,
+  GroupDimension,
+  KnownGasType,
+  MultiFilterValues,
+  NewTuFormState,
+  QcStatus,
+  ScheduleStatus,
+  StartupTab,
+  TableSortBy,
+} from '../types/qc';
+
+export const DATA_STORAGE_KEY = 'mgps_qc_data_v5';
+export const BACKUP_STORAGE_KEY = 'mgps_qc_backups_v1';
+export const IMPORT_HISTORY_STORAGE_KEY = 'mgps_qc_import_history_v1';
+export const CHANGE_LOGS_STORAGE_KEY = 'mgps_qc_change_logs_v1';
+export const SETTINGS_STORAGE_KEY = 'mgps_qc_settings_v1';
+export const INSPECTORS_STORAGE_KEY = 'mgps_qc_inspectors_v1';
+export const QUICK_REMARKS_STORAGE_KEY = 'mgps_qc_quick_remarks_v1';
+export const ACTIVE_INSPECTOR_STORAGE_KEY = 'mgps_qc_active_inspector_v1';
+export const LOCAL_ROLE_STORAGE_KEY = 'mgps_qc_local_role_v1';
+export const SESSION_ACTIVE_STORAGE_KEY = 'mgps_qc_session_active_v1';
+export const MAX_BACKUPS = 10;
+export const MAX_IMPORT_HISTORY = 50;
+export const MAX_CHANGE_LOGS = 500;
+export const DEFAULT_GROUP_LIMIT = 50;
+
+export interface GasConfigEntry {
+  name: string;
+  bg: string;
+  text: string;
+  badge: string;
+}
+
+export const GAS_CONFIG: Record<KnownGasType, GasConfigEntry> = {
+  OXY: {
+    name: 'O2',
+    bg: 'bg-emerald-600',
+    text: 'text-emerald-700',
+    badge: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+  },
+  VAC: {
+    name: 'VAC',
+    bg: 'bg-amber-500',
+    text: 'text-amber-700',
+    badge: 'bg-amber-100 text-amber-900 border-amber-300',
+  },
+  MA4: {
+    name: 'MA4',
+    bg: 'bg-sky-600',
+    text: 'text-sky-700',
+    badge: 'bg-sky-100 text-sky-800 border-sky-300',
+  },
+  SA7: {
+    name: 'SA7',
+    bg: 'bg-indigo-600',
+    text: 'text-indigo-700',
+    badge: 'bg-indigo-100 text-indigo-800 border-indigo-300',
+  },
+  N2O: {
+    name: 'N2O',
+    bg: 'bg-blue-600',
+    text: 'text-blue-700',
+    badge: 'bg-blue-100 text-blue-800 border-blue-300',
+  },
+  CO2: {
+    name: 'CO2',
+    bg: 'bg-slate-600',
+    text: 'text-slate-700',
+    badge: 'bg-slate-100 text-slate-800 border-slate-300',
+  },
+};
+
+export const GAS_KEYS = Object.keys(GAS_CONFIG) as KnownGasType[];
+
+export const getGasConfig = (gasType?: string): GasConfigEntry => {
+  const code = String(gasType || '').toUpperCase() as KnownGasType;
+  return (
+    GAS_CONFIG[code] || {
+      name: gasType || '其他氣體',
+      bg: 'bg-slate-600',
+      text: 'text-slate-700',
+      badge: 'bg-slate-100 text-slate-800 border-slate-300',
+    }
+  );
+};
+
+export interface StatusConfigEntry {
+  label: string;
+  bg: string;
+  text: string;
+  border: string;
+  badgeBg: string;
+}
+
+export const STATUS_MAP: Record<QcStatus, StatusConfigEntry> = {
+  Pending: {
+    label: '未開始',
+    bg: 'bg-slate-100',
+    text: 'text-slate-700',
+    border: 'border-slate-300',
+    badgeBg: 'bg-slate-100 text-slate-700',
+  },
+  Completed: {
+    label: '已合格完成',
+    bg: 'bg-emerald-50',
+    text: 'text-emerald-800',
+    border: 'border-emerald-300',
+    badgeBg: 'bg-emerald-100 text-emerald-800',
+  },
+  Defect: {
+    label: '有缺失/需跟進',
+    bg: 'bg-rose-50',
+    text: 'text-rose-800',
+    border: 'border-rose-300',
+    badgeBg: 'bg-rose-100 text-rose-800',
+  },
+};
+
+export const STATUS_KEYS = Object.keys(STATUS_MAP) as QcStatus[];
+
+export const getStatusConfig = (status?: string): StatusConfigEntry => {
+  if (status && status in STATUS_MAP) {
+    return STATUS_MAP[status as QcStatus];
+  }
+  return STATUS_MAP.Pending;
+};
+
+export const GROUP_DIMENSION_OPTIONS: Array<{ value: GroupDimension; label: string }> = [
+  { value: 'supply', label: '依 AVSU' },
+  { value: 'tower', label: '依大樓/座' },
+  { value: 'floor', label: '依樓層' },
+  { value: 'gasType', label: '依氣體種類' },
+  { value: 'status', label: '依 QC 狀態' },
+];
+
+export const SCHEDULE_STATUS_MAP: Record<
+  ScheduleStatus,
+  { label: string; text: string; badge: string }
+> = {
+  on_time: {
+    label: '準時',
+    text: 'text-emerald-700',
+    badge: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+  },
+  delayed: {
+    label: '延誤',
+    text: 'text-rose-700',
+    badge: 'bg-rose-100 text-rose-800 border-rose-300',
+  },
+  upcoming: {
+    label: '未到期',
+    text: 'text-sky-700',
+    badge: 'bg-sky-50 text-sky-700 border-sky-200',
+  },
+  none: {
+    label: '未設定日期',
+    text: 'text-slate-500',
+    badge: 'bg-slate-100 text-slate-600 border-slate-200',
+  },
+};
+
+export const SCHEDULE_STATUS_KEYS = Object.keys(SCHEDULE_STATUS_MAP) as ScheduleStatus[];
+
+export const DASHBOARD_SORT_OPTIONS: Array<{ value: DashboardSortBy; label: string }> = [
+  { value: 'total_desc', label: '點位數量 (多 → 少)' },
+  { value: 'total_asc', label: '點位數量 (少 → 多)' },
+  { value: 'passRate_desc', label: '合格率 (高 → 低)' },
+  { value: 'passRate_asc', label: '合格率 (低 → 高)' },
+  { value: 'defect_desc', label: '缺失數量 (多 → 少)' },
+  { value: 'delayed_desc', label: '延誤數量 (多 → 少)' },
+  { value: 'onTimeRate_asc', label: '準時率 (低 → 高)' },
+  { value: 'name_asc', label: '區域名稱 (A - Z)' },
+];
+
+export const TABLE_SORT_OPTIONS: Array<{ value: TableSortBy; label: string }> = [
+  { value: 'tuNo', label: 'TU 編號' },
+  { value: 'supply', label: 'AVSU' },
+  { value: 'status', label: 'QC 狀態' },
+];
+
+export const DEFAULT_TAB_OPTIONS: Array<{ value: StartupTab; label: string }> = [
+  { value: 'dashboard', label: '進度分析' },
+  { value: 'table', label: '終端組件清單與 QC 紀錄' },
+  { value: 'upload', label: '匯入檔案' },
+];
+
+export const EMPTY_MULTI_FILTERS: MultiFilterValues = {
+  gas: [],
+  status: [],
+  schedule: [],
+  supply: [],
+  tower: [],
+  floor: [],
+};
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  defaultTab: 'dashboard',
+  dashboardGroupBy: 'supply',
+  dashboardSort: 'total_desc',
+  tableGroupBy: 'supply',
+  tableSortBy: 'tuNo',
+  defaultCollapsed: false,
+  dashboardDefaultFilters: { ...EMPTY_MULTI_FILTERS },
+  tableDefaultFilters: { ...EMPTY_MULTI_FILTERS },
+};
+
+export const INITIAL_NEW_TU_FORM: NewTuFormState = {
+  tower: '',
+  floor: '',
+  supply: '',
+  gasType: 'OXY',
+  soaItem: '',
+  facility: '',
+  tuNo: '',
+  status: 'Pending',
+  targetDate: '',
+  remark: '',
+};

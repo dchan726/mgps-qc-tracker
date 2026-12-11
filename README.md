@@ -1,1 +1,0 @@
-# mgps-qc-tracker

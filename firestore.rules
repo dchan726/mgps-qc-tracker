@@ -1,0 +1,46 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // ⚠️ 請將下方 Email 改為您在 Firebase Authentication 實際建立的 Admin 與 QC 帳號 Email
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email == 'admin@mgps.local';
+    }
+
+    function isQc() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email == 'qc@mgps.local';
+    }
+
+    match /artifacts/{appId}/public/data/tu_items/{itemId} {
+      allow read: if isSignedIn();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isQc()
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'remark', 'inspectedBy', 'inspectedAt', 'updatedAt'])
+      );
+    }
+
+    match /artifacts/{appId}/public/data/import_history/{recordId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /artifacts/{appId}/public/data/change_logs/{logId} {
+      allow read, delete: if isAdmin();
+      allow create: if isAdmin() || isQc();
+      allow update: if false;
+    }
+
+    match /artifacts/{appId}/public/data/app_config/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+  }
+}

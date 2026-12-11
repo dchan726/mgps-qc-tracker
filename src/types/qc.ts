@@ -1,0 +1,236 @@
+export type KnownGasType = 'OXY' | 'VAC' | 'MA4' | 'SA7' | 'N2O' | 'CO2';
+export type GasType = KnownGasType | (string & {});
+
+export type QcStatus = 'Pending' | 'Completed' | 'Defect';
+
+export type ScheduleStatus = 'on_time' | 'delayed' | 'upcoming' | 'none';
+
+export type GroupDimension = 'supply' | 'tower' | 'floor' | 'gasType' | 'status';
+export type TableGroupBy = GroupDimension | 'none';
+
+export type DashboardSortBy =
+  | 'total_desc'
+  | 'total_asc'
+  | 'passRate_desc'
+  | 'passRate_asc'
+  | 'defect_desc'
+  | 'delayed_desc'
+  | 'onTimeRate_asc'
+  | 'name_asc';
+
+export type TableSortBy = 'tuNo' | 'supply' | 'status';
+
+export type StartupTab = 'dashboard' | 'table' | 'upload';
+export type ActiveTab = StartupTab | 'qc_stats' | 'logs' | 'settings';
+
+export type UserRole = 'admin' | 'qc' | 'guest';
+
+export interface RolePermissions {
+  canInspect: boolean;
+  canManageData: boolean;
+  canManageInspectors: boolean;
+  canViewInspectorName: boolean;
+  canViewChangeLogs: boolean;
+  canExportCsv: boolean;
+  allowedTabs: ActiveTab[];
+}
+
+export interface TuItem {
+  id: string;
+  fileName: string;
+  tower?: string;
+  floor: string;
+  supply: string;
+  gasType: GasType;
+  soaItem: string;
+  facility: string;
+  tuNo: string;
+  nistNo: string;
+  lineValveNo: string;
+  status: QcStatus;
+  remark: string;
+  targetDate: string;
+  inspectedBy: string;
+  inspectedAt: string;
+  updatedAt: string;
+}
+
+export interface NewTuFormState {
+  tower: string;
+  floor: string;
+  supply: string;
+  gasType: GasType;
+  soaItem: string;
+  facility: string;
+  tuNo: string;
+  status: QcStatus;
+  targetDate: string;
+  remark: string;
+}
+
+export interface BackupSnapshot {
+  id: string;
+  label: string;
+  createdAt: string;
+  count: number;
+  items: TuItem[];
+}
+
+export type ImportRecordStatus = 'success' | 'duplicate' | 'empty' | 'error';
+
+export interface ImportRecord {
+  id: string;
+  fileName: string;
+  importedAt: string;
+  parsedCount: number;
+  importedCount: number;
+  duplicateCount: number;
+  nistOnlyCount: number;
+  status: ImportRecordStatus;
+  itemIds: string[];
+  error?: string;
+}
+
+export interface PendingPdfImport {
+  fileNames: string[];
+  items: TuItem[];
+  duplicateCount: number;
+  nistOnlyCount: number;
+  records: ImportRecord[];
+}
+
+export interface MultiFilterValues {
+  gas: string[];
+  status: QcStatus[];
+  schedule: ScheduleStatus[];
+  supply: string[];
+  tower: string[];
+  floor: string[];
+}
+
+export type ChangeLogAction =
+  | 'status_change'
+  | 'remark_change'
+  | 'batch_status'
+  | 'edit_item'
+  | 'batch_audit'
+  | 'add_item'
+  | 'delete_item'
+  | 'pdf_import'
+  | 'undo_import'
+  | 'restore_backup'
+  | 'reset_all';
+
+export interface ChangeLogEntry {
+  id: string;
+  timestamp: string;
+  actor: string;
+  actorRole: UserRole;
+  action: ChangeLogAction;
+  target: string;
+  summary: string;
+}
+
+export interface AppSettings {
+  defaultTab: StartupTab;
+  dashboardGroupBy: GroupDimension;
+  dashboardSort: DashboardSortBy;
+  tableGroupBy: TableGroupBy;
+  tableSortBy: TableSortBy;
+  defaultCollapsed: boolean;
+  dashboardDefaultFilters: MultiFilterValues;
+  tableDefaultFilters: MultiFilterValues;
+}
+
+export interface PendingRestore {
+  label: string;
+  items: TuItem[];
+  source: 'snapshot' | 'json';
+}
+
+export interface ToastNotification {
+  msg: string;
+  type: 'info' | 'success' | 'error';
+}
+
+export interface FilterCriteria {
+  searchQuery: string;
+  filterGas: string[];
+  filterStatus: QcStatus[];
+  filterSchedule?: ScheduleStatus[];
+  filterSupply: string[];
+  filterTower: string[];
+  filterFloor: string[];
+}
+
+export interface ScheduleStats {
+  scheduledTotal: number;
+  onTime: number;
+  delayed: number;
+  delayedCompleted: number;
+  overdueUnfinished: number;
+  upcoming: number;
+  evaluatedCount: number;
+  onTimeRate: number | null;
+  delayedRate: number | null;
+  avgDelayDays: number;
+  maxDelayDays: number;
+}
+
+export interface QcStats extends ScheduleStats {
+  total: number;
+  completed: number;
+  defect: number;
+  pending: number;
+  rate: number;
+}
+
+export interface GroupAnalysisItem extends ScheduleStats {
+  name: string;
+  rawKey: string;
+  items: TuItem[];
+  total: number;
+  completed: number;
+  defect: number;
+  pending: number;
+  gases: Set<string>;
+  defectsList: TuItem[];
+  passRate: number;
+  defectRate: number;
+  pendingRate: number;
+}
+
+export interface GroupingAnalysisResult {
+  groups: GroupAnalysisItem[];
+  topGroup: GroupAnalysisItem | null;
+  defectGroup: GroupAnalysisItem | null;
+  pendingGroup: GroupAnalysisItem | null;
+  avgPassRate: number;
+  totalGroups: number;
+}
+
+export interface QcDailyCount {
+  date: string; // YYYY-MM-DD (local date)
+  total: number;
+  completed: number;
+  defect: number;
+}
+
+export interface QcPerformanceRow {
+  inspector: string;
+  inspectedTotal: number; // Completed + Defect
+  completed: number;
+  defect: number;
+  workDays: number;
+  avgPerDay: number;
+  lastInspectedAt: string;
+  dailyBreakdown: QcDailyCount[];
+}
+
+export interface QcPerformanceSummary {
+  rows: QcPerformanceRow[];
+  activeInspectorCount: number;
+  totalInspectedTu: number;
+  totalWorkDays: number;
+  avgTuPerWorkDay: number;
+}

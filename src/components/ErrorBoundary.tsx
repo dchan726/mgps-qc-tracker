@@ -1,28 +1,28 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { STORAGE_KEY } from '../constants';
+import { DATA_STORAGE_KEY } from '../config/constants';
 
-interface Props {
+interface ErrorBoundaryProps {
   children: React.ReactNode;
 }
 
-interface State {
+interface ErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
 }
 
-export class ErrorBoundary extends React.Component<Props, State> {
-  constructor(props: Props) {
+export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  constructor(props: ErrorBoundaryProps) {
     super(props);
     this.state = { hasError: false, error: null };
   }
 
-  static getDerivedStateFromError(error: Error): State {
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return { hasError: true, error };
   }
 
-  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
-    console.error("Uncaught UI Error:", error, errorInfo);
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
+    console.error('Uncaught UI Error:', error, errorInfo);
   }
 
   render() {
@@ -34,10 +34,16 @@ export class ErrorBoundary extends React.Component<Props, State> {
               <AlertTriangle className="w-6 h-6" />
             </div>
             <h2 className="text-lg font-bold">系統發生渲染錯誤</h2>
-            <p className="text-xs text-slate-400 break-words">{this.state.error?.toString()}</p>
+            <p className="text-xs text-slate-400 break-words">
+              {this.state.error?.toString()}
+            </p>
             <button
               onClick={() => {
-                try { localStorage.removeItem(STORAGE_KEY); } catch(e){}
+                try {
+                  localStorage.removeItem(DATA_STORAGE_KEY);
+                } catch {
+                  // ignore
+                }
                 window.location.reload();
               }}
               className="w-full bg-sky-600 hover:bg-sky-500 text-white py-2 rounded-xl text-xs font-semibold transition"
@@ -48,6 +54,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
         </div>
       );
     }
+
     return this.props.children;
   }
 }

@@ -1,32 +1,30 @@
-import React from 'react';
-import { CheckCircle, Info, AlertTriangle } from 'lucide-react';
-import { NotificationToast } from '../types';
+import { CheckCircle, Info } from 'lucide-react';
+import type { ToastNotification } from '../types/qc';
 
 interface ToastProps {
-  notification: NotificationToast | null;
+  notification: ToastNotification | null;
 }
 
-export const Toast: React.FC<ToastProps> = ({ notification }) => {
+export function Toast({ notification }: ToastProps) {
   if (!notification) return null;
+
+  const bgClass =
+    notification.type === 'success'
+      ? 'bg-emerald-600'
+      : notification.type === 'error'
+        ? 'bg-rose-600'
+        : 'bg-slate-800';
 
   return (
     <div
-      className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-xl text-xs font-semibold text-white flex items-center space-x-2 animate-fadeIn ${
-        notification.type === 'success'
-          ? 'bg-emerald-600'
-          : notification.type === 'error'
-          ? 'bg-rose-600'
-          : 'bg-slate-800'
-      }`}
+      className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-xl text-xs font-semibold text-white flex items-center space-x-2 animate-fadeIn ${bgClass}`}
     >
       {notification.type === 'success' ? (
         <CheckCircle className="w-4 h-4" />
-      ) : notification.type === 'error' ? (
-        <AlertTriangle className="w-4 h-4" />
       ) : (
         <Info className="w-4 h-4" />
       )}
       <span>{notification.msg}</span>
     </div>
   );
-};
+}

@@ -1,578 +1,1029 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { TuItem, QcStatus, NotificationToast, GroupAnalysisItem } from './types';
-import { STORAGE_KEY, STATUS_MAP, getGasConfig, getStatusConfig } from './constants';
-import { sanitizeItem, cleanSupplyZone, extractTower } from './utils/sanitize';
-import { exportReportToCsv } from './utils/exportCsv';
-import { parsePdfFiles } from './utils/pdfParser';
-import { initFirebaseDB, FirebaseOps } from './services/firebase';
-
+import type React from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Header } from './components/Header';
-import { KpiOverview } from './components/KpiOverview';
-import { DashboardTab } from './components/DashboardTab';
-import { TableTab } from './components/TableTab';
-import { UploadTab } from './components/UploadTab';
-import { AddTuModal } from './components/AddTuModal';
-import { EditTuModal } from './components/EditTuModal';
+import { KpiGrid } from './components/KpiGrid';
+import type { MultiFilterBarProps } from './components/MultiFilterBar';
 import { Toast } from './components/Toast';
+import { InspectorPickerModal } from './components/auth/InspectorPickerModal';
+import { LoginScreen } from './components/auth/LoginScreen';
+import { DashboardTab } from './components/dashboard/DashboardTab';
+import { ChangeLogTab } from './components/logs/ChangeLogTab';
+import { AddTuModal } from './components/modals/AddTuModal';
+import { BackupModal } from './components/modals/BackupModal';
+import { BatchAuditModal } from './components/modals/BatchAuditModal';
+import { EditTuModal } from './components/modals/EditTuModal';
+import { ResetModal } from './components/modals/ResetModal';
+import { SettingsTab } from './components/settings/SettingsTab';
+import { QcStatsTab } from './components/stats/QcStatsTab';
+import { TableTab } from './components/table/TableTab';
+import { UploadTab } from './components/upload/UploadTab';
+import {
+  DEFAULT_APP_SETTINGS,
+  EMPTY_MULTI_FILTERS,
+  INITIAL_NEW_TU_FORM,
+  STATUS_KEYS,
+  STATUS_MAP,
+  getStatusConfig,
+} from './config/constants';
+import { useAuth } from './hooks/useAuth';
+import { useBackups } from './hooks/useBackups';
+import { useQcData } from './hooks/useQcData';
+import {
+  finalizePendingImport,
+  parsePdfFiles,
+  processParsedPdfResults,
+} from './services/pdfParser';
+import type {
+  ActiveTab,
+  AppSettings,
+  DashboardSortBy,
+  GroupAnalysisItem,
+  GroupDimension,
+  ImportRecord,
+  MultiFilterValues,
+  NewTuFormState,
+  PendingPdfImport,
+  PendingRestore,
+  QcStatus,
+  ScheduleStatus,
+  TableGroupBy,
+  TableSortBy,
+  ToastNotification,
+  TuItem,
+} from './types/qc';
+import {
+  computeGroupingAnalysis,
+  computeStats,
+  extractUniqueOptions,
+  filterAndSortItems,
+  groupItemsByDimension,
+} from './utils/analytics';
+import {
+  exportBackupToJson,
+  exportItemsToCsv,
+  exportQcStatsToCsv,
+  parseBackupJsonText,
+} from './utils/exporters';
+import {
+  cleanSupplyZone,
+  extractFloor,
+  normalizeTestPointKey,
+  sanitizeItem,
+} from './utils/normalizers';
+import { buildInspectionStamp, getRolePermissions } from './utils/permissions';
+import {
+  cloneAppSettings,
+  cloneMultiFilters,
+  loadAppSettings,
+  saveAppSettings,
+} from './utils/settings';
 
 export function App() {
-  // Main dataset state loaded from LocalStorage or empty array
-  const [data, setData] = useState<TuItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        return Array.isArray(parsed) ? parsed.map(sanitizeItem).filter(Boolean) as TuItem[] : [];
-      }
-    } catch (e) {
-      console.error("Localstorage parse error:", e);
-    }
-    return [];
-  });
+  const {
+    role,
+    isAuthLoading,
+    authError,
+    isSubmitting: isAuthSubmitting,
+    activeInspector,
+    clearAuthError,
+    login,
+    logout,
+    selectInspector,
+  } = useAuth();
 
-  const [isCloudConnected, setIsCloudConnected] = useState(false);
-  const [isSyncing, setIsSyncing] = useState(true);
+  const {
+    data,
+    importHistory,
+    changeLogs,
+    qcInspectors,
+    quickRemarks,
+    isCloudConnected,
+    isSyncing,
+    recordChangeLog,
+    clearChangeLogs,
+    updateStatus,
+    updateRemark,
+    flushRemark,
+    batchUpdateStatus,
+    batchUpdateInspectionMeta,
+    addItem,
+    editItem,
+    deleteItem,
+    deleteItemsByIds,
+    addImportRecords,
+    deleteImportRecord,
+    clearImportHistory,
+    saveInspectors,
+    saveQuickRemarks,
+    appendItems,
+    replaceAllItems,
+    clearAllItems,
+  } = useQcData(role);
 
-  // UI Navigation & Control States
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'table' | 'upload'>('dashboard');
-  const [dashboardGroupBy, setDashboardGroupBy] = useState("supply");
-  const [dashboardSort, setDashboardSort] = useState("total_desc");
-  const [searchQuery, setSearchQuery] = useState("");
+  const permissions = useMemo(() => (role ? getRolePermissions(role) : null), [role]);
+  const actorName = role === 'admin' ? 'Admin' : activeInspector;
 
-  // Multi-Select Filters
-  const [filterGas, setFilterGas] = useState<string[]>([]);
-  const [filterStatus, setFilterStatus] = useState<string[]>([]);
-  const [filterSupply, setFilterSupply] = useState<string[]>([]);
-  const [filterTower, setFilterTower] = useState<string[]>([]);
-  const [openFilterMenu, setOpenFilterMenu] = useState<string | null>(null);
+  const [showInspectorPicker, setShowInspectorPicker] = useState(false);
+  const [showBatchAuditModal, setShowBatchAuditModal] = useState(false);
 
-  const [groupBy, setGroupBy] = useState("supply");
-  const [sortBy, setSortBy] = useState("tuNo");
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [isParsing, setIsParsing] = useState(false);
-  const [parseLogs, setParseLogs] = useState<string[]>([]);
-  const [notification, setNotification] = useState<NotificationToast | null>(null);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [editingItem, setEditingItem] = useState<TuItem | null>(null);
+  const [notification, setNotification] = useState<ToastNotification | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Form state for manual creation
-  const [newTuForm, setNewTuForm] = useState<{
-    floor: string;
-    supply: string;
-    gasType: string;
-    soaItem: string;
-    facility: string;
-    tuNo: string;
-    status: QcStatus;
-    remark: string;
-  }>({
-    floor: "Block D (ONCO) - 7/F",
-    supply: "T5/7F/AVSU 701",
-    gasType: "OXY",
-    soaItem: "1.11.1.01",
-    facility: "6-Bed Room",
-    tuNo: "",
-    status: "Pending",
-    remark: ""
-  });
-
-  // Persistent Storage Effect with error protection
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    } catch (e) {
-      console.warn("Could not save to localStorage:", e);
-    }
-  }, [data]);
-
-  // Auto-correct misclassified CO2 records from PDF imports
-  useEffect(() => {
-    if (!data.length) return;
-    let modified = false;
-    const corrected = data.map(item => {
-      if (!item) return item;
-      const tuUpper = String(item.tuNo || "").toUpperCase();
-      const supplyUpper = String(item.supply || "").toUpperCase();
-      if ((tuUpper.includes("/CO2/") || supplyUpper.includes("/CO2/") || supplyUpper.includes("CO2")) && item.gasType !== "CO2") {
-        modified = true;
-        const updated: TuItem = { ...item, gasType: "CO2", updatedAt: new Date().toISOString() };
-        FirebaseOps.updateItem(item.id, { gasType: "CO2" }).catch(() => {});
-        return updated;
-      }
-      return item;
-    });
-    if (modified) {
-      setData(corrected);
-    }
-  }, [data]);
-
-  // Firebase Firestore subscription effect
-  useEffect(() => {
-    let unsub: (() => void) | null = null;
-
-    initFirebaseDB(
-      (cloudData) => {
-        const sanitizedCloud = (cloudData || []).map(sanitizeItem).filter(Boolean) as TuItem[];
-        setData(sanitizedCloud);
-        setIsCloudConnected(true);
-        setIsSyncing(false);
-      },
-      (err) => {
-        console.warn("Falling back to local storage due to cloud sync issue:", err);
-        setIsCloudConnected(false);
-        setIsSyncing(false);
-      }
-    ).then(unsubscribeFn => {
-      if (unsubscribeFn) {
-        unsub = unsubscribeFn;
-      } else {
-        setIsSyncing(false);
-      }
-    });
-
-    return () => {
-      if (unsub) unsub();
-    };
+  const showToast = useCallback((msg: string, type: ToastNotification['type'] = 'info') => {
+    setNotification({ msg, type });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setNotification(null), 3500);
   }, []);
 
-  const showToast = (msg: string, type: 'info' | 'success' | 'error' = "info") => {
-    setNotification({ msg, type });
-    setTimeout(() => setNotification(null), 3500);
-  };
+  const { backups, createSnapshot, deleteSnapshot } = useBackups(showToast);
 
-  const filteredData = useMemo(() => {
-    return data.filter(item => {
-      if (!item) return false;
-      const tuNo = String(item.tuNo || "");
-      const facility = String(item.facility || "");
-      const remark = String(item.remark || "");
-      const cleanSupply = cleanSupplyZone(item.supply, item.tuNo);
-      const tower = extractTower(item.supply, item.tuNo, item.floor);
-      const query = searchQuery.toLowerCase().trim();
+  // Saved Default Settings
+  const [settings, setSettings] = useState<AppSettings>(() => loadAppSettings());
+  const [settingsVersion, setSettingsVersion] = useState(0);
 
-      const matchSearch = query === "" || 
-        tuNo.toLowerCase().includes(query) ||
-        facility.toLowerCase().includes(query) ||
-        cleanSupply.toLowerCase().includes(query) ||
-        tower.toLowerCase().includes(query) ||
-        remark.toLowerCase().includes(query);
+  // UI Navigation & Filter States (initialized from saved settings)
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() => settings.defaultTab);
+  const [dashboardGroupBy, setDashboardGroupBy] = useState<GroupDimension>(
+    () => settings.dashboardGroupBy,
+  );
+  const [dashboardSort, setDashboardSort] = useState<DashboardSortBy>(() => settings.dashboardSort);
+  const [searchQuery, setSearchQuery] = useState('');
 
-      const matchGas = filterGas.length === 0 || filterGas.includes(item.gasType);
-      const matchStatus = filterStatus.length === 0 || filterStatus.includes(item.status);
-      const matchSupply = filterSupply.length === 0 || filterSupply.includes(cleanSupply);
-      const matchTower = filterTower.length === 0 || filterTower.includes(tower);
+  const [dashboardFilters, setDashboardFilters] = useState<MultiFilterValues>(() =>
+    cloneMultiFilters(settings.dashboardDefaultFilters),
+  );
+  const [tableFilters, setTableFilters] = useState<MultiFilterValues>(() =>
+    cloneMultiFilters(settings.tableDefaultFilters),
+  );
 
-      return matchSearch && matchGas && matchStatus && matchSupply && matchTower;
-    }).sort((a, b) => {
-      if (sortBy === "tuNo") return String(a.tuNo || "").localeCompare(String(b.tuNo || ""), undefined, { numeric: true });
-      if (sortBy === "supply") return cleanSupplyZone(a.supply, a.tuNo).localeCompare(cleanSupplyZone(b.supply, b.tuNo));
-      if (sortBy === "facility") return String(a.facility || "").localeCompare(String(b.facility || ""));
-      if (sortBy === "status") return String(a.status || "").localeCompare(String(b.status || ""));
-      return 0;
-    });
-  }, [data, searchQuery, filterGas, filterStatus, filterSupply, filterTower, sortBy]);
+  const [groupBy, setGroupBy] = useState<TableGroupBy>(() => settings.tableGroupBy);
+  const [sortBy, setSortBy] = useState<TableSortBy>(() => settings.tableSortBy);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-  const groupedData = useMemo(() => {
-    if (groupBy === "none") {
-      return { "所有檢測點位 (無分組)": filteredData };
+  // PDF Parsing & Preview States
+  const [isParsing, setIsParsing] = useState(false);
+  const [isCommittingImport, setIsCommittingImport] = useState(false);
+  const [parseLogs, setParseLogs] = useState<string[]>([]);
+  const [pendingPdfImport, setPendingPdfImport] = useState<PendingPdfImport | null>(null);
+
+  // Modal States
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [newTuForm, setNewTuForm] = useState<NewTuFormState>(INITIAL_NEW_TU_FORM);
+  const [editingItem, setEditingItem] = useState<TuItem | null>(null);
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [showBackupModal, setShowBackupModal] = useState(false);
+  const [backupNote, setBackupNote] = useState('');
+  const [pendingRestore, setPendingRestore] = useState<PendingRestore | null>(null);
+  const [isRestoring, setIsRestoring] = useState(false);
+
+  // Guard activeTab so unauthorized roles never stay on restricted tabs
+  useEffect(() => {
+    if (permissions && !permissions.allowedTabs.includes(activeTab)) {
+      setActiveTab('dashboard');
     }
+  }, [permissions, activeTab]);
 
-    const groups: Record<string, TuItem[]> = {};
-    filteredData.forEach(item => {
-      let key = "未分類";
-      if (groupBy === "supply") key = cleanSupplyZone(item.supply, item.tuNo);
-      else if (groupBy === "tower") key = `大樓/座: ${extractTower(item.supply, item.tuNo, item.floor)}`;
-      else if (groupBy === "gasType") key = `氣體種類: ${getGasConfig(item.gasType).name}`;
-      else if (groupBy === "facility") key = item.facility || "其他設施區域";
-      else if (groupBy === "status") key = `狀態: ${getStatusConfig(item.status).label}`;
+  // Clear stale selection if switching to a read-only role
+  useEffect(() => {
+    if (permissions && !permissions.canInspect) {
+      setSelectedIds([]);
+    }
+  }, [permissions]);
 
-      if (!groups[key]) groups[key] = [];
-      groups[key].push(item);
+  const toggleItemInList = <T extends string>(arr: T[], item: T): T[] =>
+    arr.includes(item) ? arr.filter((i) => i !== item) : [...arr, item];
+
+  // Derived Datasets (independent filter sets for Dashboard & Table)
+  const dashboardFilteredData = useMemo(
+    () =>
+      filterAndSortItems(
+        data,
+        {
+          searchQuery: '',
+          filterGas: dashboardFilters.gas,
+          filterStatus: dashboardFilters.status,
+          filterSchedule: dashboardFilters.schedule,
+          filterSupply: dashboardFilters.supply,
+          filterTower: dashboardFilters.tower,
+          filterFloor: dashboardFilters.floor,
+        },
+        'tuNo',
+      ),
+    [data, dashboardFilters],
+  );
+
+  const tableFilteredData = useMemo(
+    () =>
+      filterAndSortItems(
+        data,
+        {
+          searchQuery,
+          filterGas: tableFilters.gas,
+          filterStatus: tableFilters.status,
+          filterSchedule: tableFilters.schedule,
+          filterSupply: tableFilters.supply,
+          filterTower: tableFilters.tower,
+          filterFloor: tableFilters.floor,
+        },
+        sortBy,
+      ),
+    [data, searchQuery, tableFilters, sortBy],
+  );
+
+  const groupedData = useMemo(
+    () => groupItemsByDimension(tableFilteredData, groupBy),
+    [tableFilteredData, groupBy],
+  );
+
+  // Keep selectedIds strictly aligned with the currently filtered table items
+  useEffect(() => {
+    const visibleIdSet = new Set(tableFilteredData.map((item) => item.id));
+    setSelectedIds((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev.filter((id) => visibleIdSet.has(id));
+      return next.length === prev.length ? prev : next;
     });
-    return groups;
-  }, [filteredData, groupBy]);
+  }, [tableFilteredData]);
 
-  const uniqueSupplies = useMemo(() => {
-    const set = new Set<string>();
-    data.forEach(d => {
-      if (!d) return;
-      const zone = cleanSupplyZone(d.supply, d.tuNo);
-      if (zone) set.add(zone);
-    });
-    return Array.from(set).sort();
-  }, [data]);
+  const { uniqueSupplies, uniqueTowers, uniqueFloors } = useMemo(
+    () => extractUniqueOptions(data),
+    [data],
+  );
 
-  const uniqueTowers = useMemo(() => {
-    const set = new Set<string>();
-    data.forEach(d => {
-      if (!d) return;
-      const tw = extractTower(d.supply, d.tuNo, d.floor);
-      if (tw) set.add(tw);
-    });
-    return Array.from(set).sort();
-  }, [data]);
+  const existingItemIds = useMemo(() => new Set(data.map((item) => item.id)), [data]);
 
-  const stats = useMemo(() => {
-    const total = filteredData.length;
-    const completed = filteredData.filter(d => d.status === "Completed").length;
-    const inProgress = filteredData.filter(d => d.status === "In Progress").length;
-    const defect = filteredData.filter(d => d.status === "Defect").length;
-    const pending = filteredData.filter(d => d.status === "Pending").length;
-    const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
+  const stats = useMemo(() => computeStats(dashboardFilteredData), [dashboardFilteredData]);
 
-    return { total, completed, inProgress, defect, pending, rate };
-  }, [filteredData]);
-
-  const groupingAnalysis = useMemo(() => {
-    if (filteredData.length === 0) return { groups: [], topGroup: null, defectGroup: null, avgPassRate: 0, totalGroups: 0 };
-
-    const groupsMap: Record<string, {
-      name: string;
-      rawKey: string;
-      items: TuItem[];
-      total: number;
-      completed: number;
-      inProgress: number;
-      defect: number;
-      pending: number;
-      gases: Set<string>;
-      defectsList: TuItem[];
-    }> = {};
-
-    filteredData.forEach(item => {
-      let key = "未分類";
-      if (dashboardGroupBy === "supply") key = cleanSupplyZone(item.supply, item.tuNo);
-      else if (dashboardGroupBy === "tower") key = extractTower(item.supply, item.tuNo, item.floor);
-      else if (dashboardGroupBy === "gasType") key = getGasConfig(item.gasType).name;
-      else if (dashboardGroupBy === "facility") key = item.facility || "其他設施區域";
-      else if (dashboardGroupBy === "status") key = getStatusConfig(item.status).label;
-
-      if (!groupsMap[key]) {
-        groupsMap[key] = {
-          name: key,
-          rawKey: (item as any)[dashboardGroupBy] || key,
-          items: [],
-          total: 0,
-          completed: 0,
-          inProgress: 0,
-          defect: 0,
-          pending: 0,
-          gases: new Set(),
-          defectsList: []
-        };
-      }
-
-      const g = groupsMap[key];
-      g.items.push(item);
-      g.total += 1;
-      if (item.status === "Completed") g.completed += 1;
-      else if (item.status === "In Progress") g.inProgress += 1;
-      else if (item.status === "Defect") {
-        g.defect += 1;
-        g.defectsList.push(item);
-      } else g.pending += 1;
-
-      if (item.gasType) g.gases.add(item.gasType);
-    });
-
-    let groupsList: GroupAnalysisItem[] = Object.values(groupsMap).map(g => ({
-      ...g,
-      passRate: g.total > 0 ? Math.round((g.completed / g.total) * 100) : 0,
-      defectRate: g.total > 0 ? Math.round((g.defect / g.total) * 100) : 0
-    }));
-
-    groupsList.sort((a, b) => {
-      if (dashboardSort === "total_desc") return b.total - a.total;
-      if (dashboardSort === "total_asc") return a.total - b.total;
-      if (dashboardSort === "passRate_desc") return b.passRate - a.passRate;
-      if (dashboardSort === "passRate_asc") return a.passRate - b.passRate;
-      if (dashboardSort === "defect_desc") return b.defect - a.defect;
-      if (dashboardSort === "name_asc") return String(a.name || '').localeCompare(String(b.name || ''), "zh-Hant");
-      return b.total - a.total;
-    });
-
-    const topGroup = [...groupsList].sort((a, b) => b.passRate - a.passRate)[0] || null;
-    const defectGroup = [...groupsList].sort((a, b) => b.defect - a.defect)[0] || null;
-    const avgPassRate = Math.round(groupsList.reduce((acc, curr) => acc + curr.passRate, 0) / (groupsList.length || 1));
-
-    return {
-      groups: groupsList,
-      topGroup,
-      defectGroup,
-      avgPassRate,
-      totalGroups: groupsList.length
-    };
-  }, [filteredData, dashboardGroupBy, dashboardSort]);
+  const groupingAnalysis = useMemo(
+    () => computeGroupingAnalysis(dashboardFilteredData, dashboardGroupBy, dashboardSort),
+    [dashboardFilteredData, dashboardGroupBy, dashboardSort],
+  );
 
   // Handlers
-  const handleStatusChange = async (id: string, newStatus: QcStatus) => {
-    setData(prev => prev.map(item => item.id === id ? sanitizeItem({ ...item, status: newStatus, updatedAt: new Date().toISOString() })! : item));
-    try {
-      await FirebaseOps.updateItem(id, { status: newStatus });
-    } catch (e) {
-      console.error("Cloud status update failed:", e);
+  const handleInspectGroup = (group: GroupAnalysisItem) => {
+    const nextTableFilters = cloneMultiFilters(EMPTY_MULTI_FILTERS);
+    if (dashboardGroupBy === 'supply') nextTableFilters.supply = [group.name];
+    else if (dashboardGroupBy === 'tower') nextTableFilters.tower = [group.name];
+    else if (dashboardGroupBy === 'floor') nextTableFilters.floor = [group.name];
+    else if (dashboardGroupBy === 'gasType') nextTableFilters.gas = Array.from(group.gases);
+    else if (dashboardGroupBy === 'status') {
+      nextTableFilters.status = STATUS_KEYS.filter((k) => STATUS_MAP[k].label === group.name);
     }
-  };
-
-  const handleRemarkChange = async (id: string, newRemark: string) => {
-    setData(prev => prev.map(item => item.id === id ? sanitizeItem({ ...item, remark: newRemark, updatedAt: new Date().toISOString() })! : item));
-    try {
-      await FirebaseOps.updateItem(id, { remark: newRemark });
-    } catch (e) {
-      console.error("Cloud remark update failed:", e);
-    }
+    setTableFilters(nextTableFilters);
+    setSearchQuery('');
+    setGroupBy(dashboardGroupBy);
+    setActiveTab('table');
   };
 
   const handleBatchStatus = async (newStatus: QcStatus) => {
-    if (selectedIds.length === 0) return;
-    const targetIds = [...selectedIds];
-    setData(prev => prev.map(item => targetIds.includes(item.id) ? sanitizeItem({ ...item, status: newStatus, updatedAt: new Date().toISOString() })! : item));
-    try {
-      await FirebaseOps.updateBatchStatus(targetIds, newStatus);
-    } catch (e) {
-      console.error("Cloud batch update failed:", e);
+    if (!role || !permissions?.canInspect || selectedIds.length === 0) return;
+    if (permissions.canManageData) {
+      createSnapshot(`批量更新狀態前 (${selectedIds.length}點)`, data, true);
     }
-    showToast(`已批量更新 ${targetIds.length} 個點位狀態為「${getStatusConfig(newStatus).label}」`, "success");
+    const targetIds = [...selectedIds];
+    await batchUpdateStatus(targetIds, newStatus, actorName, role);
+    showToast(
+      `已批量更新 ${targetIds.length} 個點位狀態為「${getStatusConfig(newStatus).label}」`,
+      'success',
+    );
     setSelectedIds([]);
   };
 
-  const handleDeleteItem = async (id: string) => {
-    setData(prev => prev.filter(item => item.id !== id));
-    try {
-      await FirebaseOps.deleteItem(id);
-    } catch (e) {
-      console.error("Cloud delete failed:", e);
+  const handleBatchAuditSubmit = async (fields: {
+    targetDate?: string;
+    inspectedBy?: string;
+    inspectedAt?: string;
+  }) => {
+    if (!role || !permissions?.canManageData || selectedIds.length === 0) return;
+    createSnapshot(`批量修改檢驗紀錄前 (${selectedIds.length}點)`, data, true);
+    const targetIds = [...selectedIds];
+    await batchUpdateInspectionMeta(targetIds, fields);
+
+    const parts: string[] = [];
+    if (fields.targetDate !== undefined) {
+      parts.push(`預計完成日期 → ${fields.targetDate || '（清空）'}`);
     }
-    showToast("已刪除點位項目", "info");
+    if (fields.inspectedBy !== undefined) {
+      parts.push(`檢驗人員 → ${fields.inspectedBy || '（清空）'}`);
+    }
+    if (fields.inspectedAt !== undefined) {
+      parts.push(
+        `檢驗時間 → ${
+          fields.inspectedAt ? new Date(fields.inspectedAt).toLocaleString('zh-HK') : '（清空）'
+        }`,
+      );
+    }
+
+    await recordChangeLog({
+      actor: actorName || 'Admin',
+      actorRole: role,
+      action: 'batch_audit',
+      target: `批量 (${targetIds.length} 個點位)`,
+      summary: parts.join('；'),
+    });
+
+    showToast(`已批量更新 ${targetIds.length} 個點位的檢驗紀錄 / 預計日期`, 'success');
+    setSelectedIds([]);
   };
 
-  const handleAddTuSubmit = async (e: React.FormEvent) => {
+  const handleSelectAllInGroup = (groupItems: TuItem[], isChecked: boolean) => {
+    const groupIds = groupItems.map((i) => i.id);
+    if (isChecked) {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...groupIds])));
+    } else {
+      setSelectedIds((prev) => prev.filter((id) => !groupIds.includes(id)));
+    }
+  };
+
+  const handleToggleItemSelect = (id: string, checked: boolean) => {
+    if (checked) setSelectedIds((prev) => [...prev, id]);
+    else setSelectedIds((prev) => prev.filter((itemId) => itemId !== id));
+  };
+
+  const handleDeleteItem = async (id: string) => {
+    const target = data.find((item) => item.id === id);
+    await deleteItem(id);
+    if (role) {
+      await recordChangeLog({
+        actor: actorName || 'Admin',
+        actorRole: role,
+        action: 'delete_item',
+        target: target?.tuNo || id,
+        summary: '刪除測試點位',
+      });
+    }
+    showToast('已刪除點位項目', 'info');
+  };
+
+  const handleAddTuSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!newTuForm.tuNo.trim()) {
-      showToast("請輸入 Terminal Unit (TU) 編號", "error");
+    const trimmedNo = newTuForm.tuNo.trim();
+    if (!trimmedNo) {
+      showToast('請輸入 TU 或 NIST 編號', 'error');
       return;
     }
 
-    const newItem = sanitizeItem({
-      id: `MANUAL-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-      fileName: "手動新增 (Manual Entry)",
-      ...newTuForm,
-      updatedAt: new Date().toISOString()
-    })!;
+    const targetKey = normalizeTestPointKey(trimmedNo);
+    const isDuplicate = data.some(
+      (d) =>
+        normalizeTestPointKey(d.tuNo) === targetKey ||
+        (d.nistNo && normalizeTestPointKey(d.nistNo) === targetKey),
+    );
+    if (isDuplicate) {
+      showToast(`點位編號 ${trimmedNo} 已存在，未重複新增`, 'error');
+      return;
+    }
 
-    setData(prev => [newItem, ...prev]);
-    try {
-      await FirebaseOps.saveItem(newItem);
-    } catch (e) {
-      console.error("Cloud add failed:", e);
+    const normalizedSupply = cleanSupplyZone(newTuForm.supply, trimmedNo);
+    const normalizedFloor = extractFloor(newTuForm.floor, normalizedSupply, trimmedNo);
+    const normalizedTower = newTuForm.tower.trim();
+    const initialStamp =
+      newTuForm.status !== 'Pending'
+        ? buildInspectionStamp(actorName || 'Admin')
+        : { inspectedBy: '', inspectedAt: '' };
+
+    const newItem = sanitizeItem({
+      id: `MANUAL-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      fileName: '手動新增',
+      ...newTuForm,
+      tuNo: trimmedNo,
+      tower: normalizedTower,
+      supply: normalizedSupply,
+      floor: normalizedFloor,
+      inspectedBy: initialStamp.inspectedBy,
+      inspectedAt: initialStamp.inspectedAt,
+      updatedAt: new Date().toISOString(),
+    });
+    if (!newItem) return;
+
+    await addItem(newItem);
+    if (role) {
+      await recordChangeLog({
+        actor: actorName || 'Admin',
+        actorRole: role,
+        action: 'add_item',
+        target: newItem.tuNo,
+        summary: `手動新增點位（${newItem.gasType} / ${newItem.supply || '未分類'} / ${newItem.floor}）`,
+      });
     }
     setShowAddModal(false);
-    setNewTuForm(prev => ({ ...prev, tuNo: "" }));
-    showToast(`成功新增點位 ${newItem.tuNo}`, "success");
+    setNewTuForm((prev) => ({ ...prev, tuNo: '', remark: '' }));
+    showToast(`成功新增點位 ${newItem.tuNo}`, 'success');
   };
 
-  const handleSaveEditItem = async (e: React.FormEvent) => {
+  const handleSaveEditItem = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!editingItem || !editingItem.tuNo.trim()) return;
 
-    const updated = sanitizeItem({ ...editingItem, updatedAt: new Date().toISOString() })!;
-    setData(prev => prev.map(item => item.id === editingItem.id ? updated : item));
-    try {
-      await FirebaseOps.saveItem(updated);
-    } catch (e) {
-      console.error("Cloud update failed:", e);
+    const prevItem = data.find((item) => item.id === editingItem.id);
+    const updated = sanitizeItem({ ...editingItem, updatedAt: new Date().toISOString() });
+    if (!updated) return;
+
+    await editItem(updated);
+
+    if (role && prevItem) {
+      const diffs: string[] = [];
+      if (prevItem.tuNo !== updated.tuNo) diffs.push(`TU 編號：${prevItem.tuNo} → ${updated.tuNo}`);
+      if (prevItem.gasType !== updated.gasType)
+        diffs.push(`氣體：${prevItem.gasType} → ${updated.gasType}`);
+      if (prevItem.supply !== updated.supply)
+        diffs.push(`AVSU：${prevItem.supply || '無'} → ${updated.supply || '無'}`);
+      if (prevItem.floor !== updated.floor)
+        diffs.push(`樓層：${prevItem.floor || '無'} → ${updated.floor || '無'}`);
+      if (prevItem.facility !== updated.facility)
+        diffs.push(`設施：${prevItem.facility || '無'} → ${updated.facility || '無'}`);
+      if (prevItem.remark !== updated.remark)
+        diffs.push(`備註：「${prevItem.remark || '無'}」→「${updated.remark || '無'}」`);
+      if (prevItem.targetDate !== updated.targetDate)
+        diffs.push(`預計完成日期：${prevItem.targetDate || '無'} → ${updated.targetDate || '無'}`);
+      if (prevItem.inspectedBy !== updated.inspectedBy)
+        diffs.push(`檢驗人員：${prevItem.inspectedBy || '無'} → ${updated.inspectedBy || '無'}`);
+      if (prevItem.inspectedAt !== updated.inspectedAt) {
+        const fmt = (iso: string) => (iso ? new Date(iso).toLocaleString('zh-HK') : '無');
+        diffs.push(`檢驗時間：${fmt(prevItem.inspectedAt)} → ${fmt(updated.inspectedAt)}`);
+      }
+      if (diffs.length > 0) {
+        await recordChangeLog({
+          actor: actorName || 'Admin',
+          actorRole: role,
+          action: 'edit_item',
+          target: updated.tuNo,
+          summary: diffs.join('；'),
+        });
+      }
     }
+
     setEditingItem(null);
-    showToast(`已更新點位 ${editingItem.tuNo}`, "success");
+    showToast(`已更新點位 ${updated.tuNo}`, 'success');
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
+    e.target.value = '';
     if (files.length === 0) return;
 
     setIsParsing(true);
-    setParseLogs(["[系統] 開始解析上傳的 PDF 檔案..."]);
+    setPendingPdfImport(null);
+    setParseLogs(['[系統] 開始解析上傳的 PDF 檔案...']);
 
-    const newParsedItems = await parsePdfFiles(files, (log) => {
-      setParseLogs(prev => [...prev, log]);
-    });
+    const appendLog = (line: string) => setParseLogs((prev) => [...prev, line]);
+    const fileResults = await parsePdfFiles(files, appendLog);
+    const { allFreshItems, totalDuplicateCount, totalNistOnlyCount, records } =
+      processParsedPdfResults(data, fileResults);
 
-    if (newParsedItems.length > 0) {
-      const existingTuSet = new Set(data.map(p => p.tuNo));
-      const freshItems = newParsedItems.filter(item => !existingTuSet.has(item.tuNo));
+    const totalParsedCount = fileResults.reduce((acc, r) => acc + r.items.length, 0);
 
-      if (freshItems.length > 0) {
-        setData(prev => [...prev, ...freshItems]);
-        try {
-          await FirebaseOps.saveBatch(freshItems);
-        } catch (e) {
-          console.error("Cloud batch save failed:", e);
-        }
-        setParseLogs(prev => [...prev, `[雲端同步] 成功將 ${freshItems.length} 個新 TU 點位同步至 Firebase 雲端資料庫！`]);
-        showToast(`成功匯入並同步 ${freshItems.length} 個 TU 點位`, "success");
-      } else {
-        setParseLogs(prev => [...prev, `[提示] 匯入的所有 TU 編號皆已存在，未新增重複項目。`]);
-      }
-      setActiveTab("table");
+    if (allFreshItems.length > 0) {
+      const dupMsg =
+        totalDuplicateCount > 0 ? `（已自動略過 ${totalDuplicateCount} 個重複點位）` : '';
+      const nistMsg =
+        totalNistOnlyCount > 0 ? `，含 ${totalNistOnlyCount} 個僅具 NIST 接頭點位` : '';
+      appendLog(
+        `[預覽] 解析完成：共 ${allFreshItems.length} 個新點位待確認${nistMsg}${dupMsg}。請於下方確認清單並設定預計完成日期後點選「確認匯入」。`,
+      );
+      setPendingPdfImport({
+        fileNames: files.map((f) => f.name),
+        items: allFreshItems,
+        duplicateCount: totalDuplicateCount,
+        nistOnlyCount: totalNistOnlyCount,
+        records,
+      });
     } else {
-      setParseLogs(prev => [...prev, `[提示] 未在 PDF 中發現符合格式之 TU 編號。`]);
+      await addImportRecords(records);
+      if (totalParsedCount > 0) {
+        appendLog(
+          `[提示] 解析到 ${totalParsedCount} 筆紀錄，但皆為已存在或重複點位（略過 ${totalDuplicateCount} 筆），未新增重複項目。`,
+        );
+        showToast(`略過 ${totalDuplicateCount} 個重複點位，未新增項目`, 'info');
+      } else {
+        appendLog('[提示] 未在 PDF 中發現符合格式之 TU 或 NIST 編號。');
+      }
     }
 
     setIsParsing(false);
   };
 
+  const handleConfirmPdfImport = async (
+    selectedIds: Set<string>,
+    targetDatesById: Record<string, string>,
+  ) => {
+    if (!pendingPdfImport) return;
+    setIsCommittingImport(true);
+    try {
+      const { finalItems, finalRecords } = finalizePendingImport(
+        pendingPdfImport,
+        selectedIds,
+        targetDatesById,
+      );
+
+      if (finalItems.length === 0) {
+        showToast('未勾選任何點位，已取消匯入', 'info');
+        return;
+      }
+
+      if (data.length > 0) {
+        createSnapshot(`匯入 PDF 前 (${pendingPdfImport.fileNames.length}檔)`, data, true);
+      }
+
+      await appendItems(finalItems);
+      await addImportRecords(finalRecords);
+
+      const datedCount = finalItems.filter((i) => Boolean(i.targetDate)).length;
+      if (role) {
+        await recordChangeLog({
+          actor: actorName || 'Admin',
+          actorRole: role,
+          action: 'pdf_import',
+          target: pendingPdfImport.fileNames.join(', '),
+          summary: `匯入 ${finalItems.length} 個新點位${
+            datedCount > 0 ? `（含 ${datedCount} 點已設預計完成日期）` : ''
+          }${pendingPdfImport.duplicateCount > 0 ? `，略過重複 ${pendingPdfImport.duplicateCount} 點` : ''}`,
+        });
+      }
+
+      setParseLogs((prev) => [
+        ...prev,
+        `[雲端同步] 成功匯入 ${finalItems.length} 個新點位！`,
+      ]);
+      showToast(`成功匯入 ${finalItems.length} 個點位`, 'success');
+      setPendingPdfImport(null);
+      setActiveTab('table');
+    } finally {
+      setIsCommittingImport(false);
+    }
+  };
+
+  const handleCancelPdfImport = () => {
+    setPendingPdfImport(null);
+    setParseLogs((prev) => [...prev, '[取消] 已取消此次 PDF 匯入，未寫入任何資料。']);
+    showToast('已取消 PDF 匯入', 'info');
+  };
+
+  const handleDeleteImportedItems = async (record: ImportRecord) => {
+    const targetIdSet = new Set(record.itemIds);
+    const liveIds = data.filter((item) => targetIdSet.has(item.id)).map((item) => item.id);
+
+    if (liveIds.length > 0) {
+      createSnapshot(`撤銷匯入「${record.fileName}」前 (${liveIds.length}點)`, data, true);
+      await deleteItemsByIds(liveIds);
+      setSelectedIds((prev) => prev.filter((id) => !targetIdSet.has(id)));
+    }
+    await deleteImportRecord(record.id);
+    if (role) {
+      await recordChangeLog({
+        actor: actorName || 'Admin',
+        actorRole: role,
+        action: 'undo_import',
+        target: record.fileName,
+        summary: `撤銷匯入並刪除 ${liveIds.length} 個點位`,
+      });
+    }
+    showToast(`已刪除「${record.fileName}」匯入的 ${liveIds.length} 個點位`, 'info');
+  };
+
+  const handleRemoveImportRecord = (recordId: string) => {
+    void deleteImportRecord(recordId);
+    showToast('已移除該筆匯入紀錄', 'info');
+  };
+
+  const handleClearImportHistory = () => {
+    void clearImportHistory();
+    showToast('已清除全部匯入紀錄', 'info');
+  };
+
+  const handleExportCsv = () => {
+    exportItemsToCsv(data);
+    showToast('已匯出 Excel/CSV QC 進度報告', 'success');
+  };
+
+  const handleExportBackupJson = () => {
+    if (data.length === 0) {
+      showToast('目前資料庫為空，無法匯出備份檔', 'info');
+      return;
+    }
+    exportBackupToJson(data);
+    showToast(`已下載完整 JSON 備份檔（${data.length} 個點位）`, 'success');
+  };
+
+  const handleImportBackupJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const result = parseBackupJsonText(text);
+      if (result.error || !result.items) {
+        showToast(result.error || '備份檔解析失敗', 'error');
+        return;
+      }
+      setPendingRestore({
+        label: `JSON 檔案：${file.name}`,
+        items: result.items,
+        source: 'json',
+      });
+    } catch (err) {
+      console.error('Backup JSON read error:', err);
+      showToast('讀取 JSON 備份檔失敗，請確認檔案未損毀', 'error');
+    }
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!pendingRestore || !Array.isArray(pendingRestore.items)) return;
+    setIsRestoring(true);
+    try {
+      const currentSnapshot = [...data];
+      if (currentSnapshot.length > 0) {
+        createSnapshot('還原前自動備份', currentSnapshot, true);
+      }
+      const restoredItems = pendingRestore.items
+        .map(sanitizeItem)
+        .filter((item): item is TuItem => item !== null);
+      await replaceAllItems(currentSnapshot, restoredItems);
+      if (role) {
+        await recordChangeLog({
+          actor: actorName || 'Admin',
+          actorRole: role,
+          action: 'restore_backup',
+          target: pendingRestore.label,
+          summary: `還原資料庫為 ${restoredItems.length} 個點位`,
+        });
+      }
+      setSelectedIds([]);
+      showToast(`已成功還原 ${restoredItems.length} 個點位資料！`, 'success');
+      setPendingRestore(null);
+      setShowBackupModal(false);
+    } catch (err) {
+      console.error('Restore failed:', err);
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(`還原過程發生錯誤：${msg}`, 'error');
+    } finally {
+      setIsRestoring(false);
+    }
+  };
+
+  const applySettingsToView = (next: AppSettings) => {
+    setDashboardGroupBy(next.dashboardGroupBy);
+    setDashboardSort(next.dashboardSort);
+    setGroupBy(next.tableGroupBy);
+    setSortBy(next.tableSortBy);
+    setDashboardFilters(cloneMultiFilters(next.dashboardDefaultFilters));
+    setTableFilters(cloneMultiFilters(next.tableDefaultFilters));
+    setSearchQuery('');
+    setSettingsVersion((v) => v + 1);
+  };
+
+  const handleSaveSettings = (next: AppSettings) => {
+    const cloned = cloneAppSettings(next);
+    setSettings(cloned);
+    saveAppSettings(cloned);
+    applySettingsToView(cloned);
+    showToast('已儲存並套用預設設定', 'success');
+  };
+
+  const handleResetDefaultSettings = () => {
+    const defaults = cloneAppSettings(DEFAULT_APP_SETTINGS);
+    setSettings(defaults);
+    saveAppSettings(defaults);
+    applySettingsToView(defaults);
+    showToast('已恢復原廠預設設定', 'info');
+  };
+
   const handleResetData = async () => {
     const itemsToDelete = [...data];
-    setData([]);
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch (e) {}
-    try {
-      await FirebaseOps.clearAll(itemsToDelete);
-    } catch (e) {
-      console.error("Cloud clear failed:", e);
+    if (itemsToDelete.length > 0) {
+      createSnapshot('清空重設前自動備份', itemsToDelete, true);
     }
-    showToast("已清空所有點位資料（含雲端資料庫）", "info");
+    await clearAllItems(itemsToDelete);
+    if (role) {
+      await recordChangeLog({
+        actor: actorName || 'Admin',
+        actorRole: role,
+        action: 'reset_all',
+        target: `全部 (${itemsToDelete.length} 個點位)`,
+        summary: '清空重設所有測試點位資料',
+      });
+    }
+    showToast('已清空所有點位資料（含雲端資料庫）', 'info');
   };
 
-  const handleExportCSV = () => {
-    exportReportToCsv(data);
-    showToast("已匯出 Excel/CSV QC 進度報告", "success");
+  const buildFilterBarProps = (
+    filters: MultiFilterValues,
+    setFilters: React.Dispatch<React.SetStateAction<MultiFilterValues>>,
+    extraReset?: () => void,
+    hasExtraActiveFilter = false,
+  ): MultiFilterBarProps => ({
+    filterGas: filters.gas,
+    onToggleGas: (v) => setFilters((f) => ({ ...f, gas: toggleItemInList(f.gas, v) })),
+    onClearGas: () => setFilters((f) => ({ ...f, gas: [] })),
+    filterStatus: filters.status,
+    onToggleStatus: (v) =>
+      setFilters((f) => ({ ...f, status: toggleItemInList<QcStatus>(f.status, v) })),
+    onClearStatus: () => setFilters((f) => ({ ...f, status: [] })),
+    filterSchedule: filters.schedule,
+    onToggleSchedule: (v) =>
+      setFilters((f) => ({ ...f, schedule: toggleItemInList<ScheduleStatus>(f.schedule, v) })),
+    onClearSchedule: () => setFilters((f) => ({ ...f, schedule: [] })),
+    filterSupply: filters.supply,
+    onToggleSupply: (v) => setFilters((f) => ({ ...f, supply: toggleItemInList(f.supply, v) })),
+    onClearSupply: () => setFilters((f) => ({ ...f, supply: [] })),
+    filterTower: filters.tower,
+    onToggleTower: (v) => setFilters((f) => ({ ...f, tower: toggleItemInList(f.tower, v) })),
+    onClearTower: () => setFilters((f) => ({ ...f, tower: [] })),
+    filterFloor: filters.floor,
+    onToggleFloor: (v) => setFilters((f) => ({ ...f, floor: toggleItemInList(f.floor, v) })),
+    onClearFloor: () => setFilters((f) => ({ ...f, floor: [] })),
+    onResetAllFilters: () => {
+      setFilters(cloneMultiFilters(EMPTY_MULTI_FILTERS));
+      if (extraReset) extraReset();
+    },
+    hasExtraActiveFilter,
+    uniqueSupplies,
+    uniqueTowers,
+    uniqueFloors,
+  });
+
+  const dashboardFilterBarProps = buildFilterBarProps(dashboardFilters, setDashboardFilters);
+  const tableFilterBarProps = buildFilterBarProps(
+    tableFilters,
+    setTableFilters,
+    () => setSearchQuery(''),
+    searchQuery.trim().length > 0,
+  );
+
+  const handleSaveInspectors = async (names: string[]) => {
+    await saveInspectors(names);
+    showToast('已更新 QC 檢驗人員名單', 'success');
   };
 
-  const onNavigateToGroup = (group: GroupAnalysisItem) => {
-    if (dashboardGroupBy === "supply") {
-      setFilterSupply([group.name]);
-      setFilterTower([]);
-      setFilterGas([]);
-      setFilterStatus([]);
-      setSearchQuery("");
-      setGroupBy("supply");
-    } else if (dashboardGroupBy === "tower") {
-      setFilterTower([group.name]);
-      setFilterSupply([]);
-      setFilterGas([]);
-      setFilterStatus([]);
-      setSearchQuery("");
-      setGroupBy("tower");
-    } else if (dashboardGroupBy === "gasType") {
-      setFilterGas(Array.from(group.gases));
-      setFilterSupply([]);
-      setFilterTower([]);
-      setFilterStatus([]);
-      setSearchQuery("");
-      setGroupBy("gasType");
-    } else if (dashboardGroupBy === "status") {
-      const matchedStatus = Object.keys(STATUS_MAP).filter(k => STATUS_MAP[k as QcStatus].label === group.name);
-      setFilterStatus(matchedStatus.length > 0 ? matchedStatus : []);
-      setFilterSupply([]);
-      setFilterTower([]);
-      setFilterGas([]);
-      setSearchQuery("");
-      setGroupBy("status");
-    } else if (dashboardGroupBy === "facility") {
-      setSearchQuery(group.name === "未分類" ? "" : group.name);
-      setFilterSupply([]);
-      setFilterTower([]);
-      setFilterGas([]);
-      setFilterStatus([]);
-      setGroupBy("facility");
-    } else {
-      setSearchQuery(group.name === "未分類" ? "" : group.name);
-    }
-    setActiveTab("table");
+  const handleSaveQuickRemarks = async (messages: string[]) => {
+    await saveQuickRemarks(messages);
+    showToast('已更新備註快捷訊息', 'success');
   };
+
+  const handleApplyQuickRemark = (id: string, nextRemark: string) => {
+    if (!role) return;
+    updateRemark(id, nextRemark, actorName, role);
+    flushRemark(id, nextRemark, actorName, role);
+  };
+
+  const handleLogout = async () => {
+    setShowInspectorPicker(false);
+    setSelectedIds([]);
+    await logout();
+  };
+
+  if (isAuthLoading) {
+    return (
+      <div className="min-h-screen bg-slate-900 text-slate-300 flex items-center justify-center text-xs">
+        驗證連線中...
+      </div>
+    );
+  }
+
+  if (!role || !permissions) {
+    return (
+      <LoginScreen
+        isSubmitting={isAuthSubmitting}
+        error={authError}
+        onClearError={clearAuthError}
+        onLogin={login}
+      />
+    );
+  }
+
+  const mustPickInspector = role === 'qc' && !activeInspector;
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Toast Notification */}
       <Toast notification={notification} />
 
-      {/* Header Bar */}
       <Header
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        role={role}
+        permissions={permissions}
+        activeInspector={activeInspector}
         isSyncing={isSyncing}
         isCloudConnected={isCloudConnected}
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        filteredCount={filteredData.length}
-        onOpenAddModal={() => setShowAddModal(true)}
-        onExportCsv={handleExportCSV}
-        onResetData={handleResetData}
+        filteredCount={tableFilteredData.length}
+        backupsCount={backups.length}
+        onOpenBackupModal={() => {
+          setPendingRestore(null);
+          setShowBackupModal(true);
+        }}
+        onExportCsv={handleExportCsv}
+        onSwitchInspector={() => setShowInspectorPicker(true)}
+        onLogout={() => void handleLogout()}
       />
 
-      {/* Main Body */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* Overall KPI Overview Grid */}
-        <KpiOverview stats={stats} />
+      <main
+        className={`flex-1 w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6 ${
+          activeTab === 'table' ? 'max-w-[1600px]' : 'max-w-7xl'
+        }`}
+      >
+        {activeTab === 'dashboard' && <KpiGrid stats={stats} />}
 
-        {activeTab === "dashboard" && (
+        {activeTab === 'dashboard' && (
           <DashboardTab
-            groupingAnalysis={groupingAnalysis}
             dashboardGroupBy={dashboardGroupBy}
-            setDashboardGroupBy={setDashboardGroupBy}
+            onGroupByChange={setDashboardGroupBy}
             dashboardSort={dashboardSort}
-            setDashboardSort={setDashboardSort}
-            onNavigateToGroup={onNavigateToGroup}
+            onSortChange={setDashboardSort}
+            groupingAnalysis={groupingAnalysis}
+            onInspectGroup={handleInspectGroup}
+            hasAnyData={data.length > 0}
+            filterBarProps={dashboardFilterBarProps}
           />
         )}
 
-        {activeTab === "table" && (
+        {activeTab === 'table' && (
           <TableTab
             searchQuery={searchQuery}
-            setSearchQuery={setSearchQuery}
+            onSearchQueryChange={setSearchQuery}
             groupBy={groupBy}
-            setGroupBy={setGroupBy}
+            onGroupByChange={setGroupBy}
             sortBy={sortBy}
-            setSortBy={setSortBy}
-            filterGas={filterGas}
-            setFilterGas={setFilterGas}
-            filterStatus={filterStatus}
-            setFilterStatus={setFilterStatus}
-            filterSupply={filterSupply}
-            setFilterSupply={setFilterSupply}
-            filterTower={filterTower}
-            setFilterTower={setFilterTower}
-            openFilterMenu={openFilterMenu}
-            setOpenFilterMenu={setOpenFilterMenu}
-            uniqueSupplies={uniqueSupplies}
-            uniqueTowers={uniqueTowers}
-            selectedIds={selectedIds}
-            setSelectedIds={setSelectedIds}
+            onSortByChange={setSortBy}
+            defaultCollapsed={settings.defaultCollapsed}
+            settingsVersion={settingsVersion}
+            canInspect={permissions.canInspect}
+            canManageData={permissions.canManageData}
+            canViewInspectorName={permissions.canViewInspectorName}
+            quickRemarks={quickRemarks}
+            filterBarProps={tableFilterBarProps}
+            filteredCount={tableFilteredData.length}
             groupedData={groupedData}
-            filteredData={filteredData}
-            handleStatusChange={handleStatusChange}
-            handleRemarkChange={handleRemarkChange}
-            handleBatchStatus={handleBatchStatus}
-            handleDeleteItem={handleDeleteItem}
-            onEditItem={(item) => setEditingItem(item)}
+            selectedIds={selectedIds}
+            onClearSelection={() => setSelectedIds([])}
+            onSelectAllInGroup={handleSelectAllInGroup}
+            onToggleItemSelect={handleToggleItemSelect}
+            onBatchStatus={(s) => void handleBatchStatus(s)}
+            onOpenBatchAudit={() => setShowBatchAuditModal(true)}
+            onStatusChange={(id, s) => void updateStatus(id, s, actorName, role)}
+            onRemarkChange={(id, r) => updateRemark(id, r, actorName, role)}
+            onRemarkBlur={(id, r) => flushRemark(id, r, actorName, role)}
+            onApplyQuickRemark={handleApplyQuickRemark}
+            onEditItem={setEditingItem}
+            onDeleteItem={(id) => void handleDeleteItem(id)}
           />
         )}
 
-        {activeTab === "upload" && (
+        {activeTab === 'upload' && permissions.canManageData && (
           <UploadTab
             isParsing={isParsing}
+            isCommittingImport={isCommittingImport}
             parseLogs={parseLogs}
-            onFileUpload={handleFileUpload}
+            pendingPdfImport={pendingPdfImport}
+            importHistory={importHistory}
+            existingItemIds={existingItemIds}
+            onOpenAddModal={() => setShowAddModal(true)}
+            onFileUpload={(e) => void handleFileUpload(e)}
+            onConfirmPdfImport={handleConfirmPdfImport}
+            onCancelPdfImport={handleCancelPdfImport}
+            onDeleteImportedItems={handleDeleteImportedItems}
+            onRemoveImportRecord={handleRemoveImportRecord}
+            onClearImportHistory={handleClearImportHistory}
+          />
+        )}
+
+        {activeTab === 'qc_stats' && permissions.allowedTabs.includes('qc_stats') && (
+          <QcStatsTab
+            data={data}
+            qcInspectors={qcInspectors}
+            onExportStatsCsv={(rows) => {
+              exportQcStatsToCsv(rows);
+              showToast('已匯出 QC 檢測統計 CSV', 'success');
+            }}
+          />
+        )}
+
+        {activeTab === 'logs' && permissions.canViewChangeLogs && (
+          <ChangeLogTab
+            logs={changeLogs}
+            onClearLogs={async () => {
+              await clearChangeLogs();
+              showToast('已清除全部更改紀錄', 'info');
+            }}
+          />
+        )}
+
+        {activeTab === 'settings' && permissions.allowedTabs.includes('settings') && (
+          <SettingsTab
+            settings={settings}
+            permissions={permissions}
+            itemCount={data.length}
+            qcInspectors={qcInspectors}
+            quickRemarks={quickRemarks}
+            uniqueSupplies={uniqueSupplies}
+            uniqueTowers={uniqueTowers}
+            uniqueFloors={uniqueFloors}
+            onSaveSettings={handleSaveSettings}
+            onResetDefaults={handleResetDefaultSettings}
+            onSaveInspectors={handleSaveInspectors}
+            onSaveQuickRemarks={handleSaveQuickRemarks}
+            onRequestResetData={() => {
+              if (data.length === 0) {
+                showToast('目前資料庫已為空', 'info');
+              } else {
+                setShowResetModal(true);
+              }
+            }}
           />
         )}
       </main>
 
-      {/* Add Item Modal */}
-      <AddTuModal
-        isOpen={showAddModal}
-        onClose={() => setShowAddModal(false)}
-        form={newTuForm}
-        setForm={setNewTuForm}
-        onSubmit={handleAddTuSubmit}
-      />
+      {role === 'qc' && (
+        <InspectorPickerModal
+          isOpen={mustPickInspector || showInspectorPicker}
+          inspectors={qcInspectors}
+          activeInspector={activeInspector}
+          isSyncing={isSyncing}
+          canCancel={Boolean(activeInspector)}
+          onSelect={(name) => {
+            selectInspector(name);
+            setShowInspectorPicker(false);
+            showToast(`目前檢驗人員：${name}`, 'success');
+          }}
+          onCancel={() => setShowInspectorPicker(false)}
+          onLogout={() => void handleLogout()}
+        />
+      )}
 
-      {/* Edit Record Modal */}
-      <EditTuModal
-        item={editingItem}
-        onClose={() => setEditingItem(null)}
-        setItem={setEditingItem}
-        onSubmit={handleSaveEditItem}
-      />
+      {permissions.canManageData && (
+        <>
+          <AddTuModal
+            isOpen={showAddModal}
+            form={newTuForm}
+            uniqueTowers={uniqueTowers}
+            uniqueFloors={uniqueFloors}
+            uniqueSupplies={uniqueSupplies}
+            quickRemarks={quickRemarks}
+            onChange={setNewTuForm}
+            onClose={() => setShowAddModal(false)}
+            onSubmit={(e) => void handleAddTuSubmit(e)}
+          />
+
+          <EditTuModal
+            editingItem={editingItem}
+            qcInspectors={qcInspectors}
+            quickRemarks={quickRemarks}
+            uniqueFloors={uniqueFloors}
+            onChange={setEditingItem}
+            onClose={() => setEditingItem(null)}
+            onSubmit={(e) => void handleSaveEditItem(e)}
+          />
+
+          <BatchAuditModal
+            isOpen={showBatchAuditModal}
+            selectedCount={selectedIds.length}
+            qcInspectors={qcInspectors}
+            onClose={() => setShowBatchAuditModal(false)}
+            onSubmit={handleBatchAuditSubmit}
+          />
+
+          <ResetModal
+            isOpen={showResetModal}
+            itemCount={data.length}
+            isCloudConnected={isCloudConnected}
+            onClose={() => setShowResetModal(false)}
+            onConfirm={() => {
+              setShowResetModal(false);
+              void handleResetData();
+            }}
+          />
+
+          <BackupModal
+            isOpen={showBackupModal}
+            currentCount={data.length}
+            isCloudConnected={isCloudConnected}
+            backups={backups}
+            backupNote={backupNote}
+            onBackupNoteChange={setBackupNote}
+            pendingRestore={pendingRestore}
+            isRestoring={isRestoring}
+            onClose={() => {
+              setShowBackupModal(false);
+              setPendingRestore(null);
+            }}
+            onCreateSnapshot={() => {
+              if (createSnapshot(backupNote || '手動備份', data, false)) {
+                setBackupNote('');
+              }
+            }}
+            onExportJson={handleExportBackupJson}
+            onImportJson={(e) => void handleImportBackupJson(e)}
+            onSelectSnapshotRestore={(snap) =>
+              setPendingRestore({ label: snap.label, items: snap.items, source: 'snapshot' })
+            }
+            onCancelPendingRestore={() => setPendingRestore(null)}
+            onConfirmRestore={() => void handleConfirmRestore()}
+            onDeleteSnapshot={deleteSnapshot}
+          />
+        </>
+      )}
     </div>
   );
 }
+
+export default App;
