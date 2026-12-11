@@ -123,30 +123,35 @@ describe('analytics', () => {
     const items: TuItem[] = [
       makeItem({
         id: 'q1',
+        gasType: 'OXY',
         status: 'Completed',
         inspectedBy: '陳大文',
         inspectedAt: '2026-12-08T02:00:00.000Z', // 2026-12-08 local
       }),
       makeItem({
         id: 'q2',
+        gasType: 'VAC',
         status: 'Defect',
         inspectedBy: '陳大文',
         inspectedAt: '2026-12-08T05:00:00.000Z', // same day
       }),
       makeItem({
         id: 'q3',
+        gasType: 'OXY',
         status: 'Completed',
         inspectedBy: '陳大文',
         inspectedAt: '2026-12-10T03:00:00.000Z', // 2nd work day
       }),
       makeItem({
         id: 'q4',
+        gasType: 'CO2',
         status: 'Pending', // Pending should not count as completed/defect TU
         inspectedBy: '陳大文',
         inspectedAt: '2026-12-11T03:00:00.000Z',
       }),
       makeItem({
         id: 'q5',
+        gasType: 'MA4',
         status: 'Completed',
         inspectedBy: '李小明',
         inspectedAt: '2026-12-10T04:00:00.000Z',
@@ -157,6 +162,8 @@ describe('analytics', () => {
     expect(summary.activeInspectorCount).toBe(2);
     expect(summary.totalInspectedTu).toBe(4);
     expect(summary.totalWorkDays).toBe(3);
+    expect(summary.activeGasTypes).toEqual(['OXY', 'VAC', 'MA4']);
+    expect(summary.gasTotals).toEqual({ OXY: 2, VAC: 1, MA4: 1 });
 
     const chan = summary.rows.find((r) => r.inspector === '陳大文');
     expect(chan).toMatchObject({
@@ -165,6 +172,11 @@ describe('analytics', () => {
       defect: 1,
       workDays: 2,
       avgPerDay: 1.5,
+      gasCounts: { OXY: 2, VAC: 1 },
+    });
+    expect(chan?.dailyBreakdown.find((d) => d.date === '2026-12-08')?.gasCounts).toEqual({
+      OXY: 1,
+      VAC: 1,
     });
 
     const wang = summary.rows.find((r) => r.inspector === '王五');

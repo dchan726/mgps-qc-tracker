@@ -1,4 +1,4 @@
-import { SCHEDULE_STATUS_MAP, getStatusConfig } from '../config/constants';
+import { GAS_KEYS, SCHEDULE_STATUS_MAP, getGasConfig, getStatusConfig } from '../config/constants';
 import type { QcPerformanceRow, SavedQcSchedule, TuItem } from '../types/qc';
 import { cleanSupplyZone, sanitizeItem } from './normalizers';
 import { formatDateWithWeekday } from './rosterScheduler';
@@ -63,11 +63,26 @@ export const exportItemsToCsv = (data: TuItem[]): void => {
 };
 
 export const exportQcStatsToCsv = (rows: QcPerformanceRow[]): void => {
+  const gasKeySet = new Set<string>();
+  rows.forEach((r) => {
+    Object.keys(r.gasCounts || {}).forEach((k) => {
+      if ((r.gasCounts[k] || 0) > 0) gasKeySet.add(k);
+    });
+  });
+  const knownSet = new Set<string>(GAS_KEYS);
+  const orderedGases = [
+    ...GAS_KEYS.filter((k) => gasKeySet.has(k)),
+    ...Array.from(gasKeySet)
+      .filter((k) => !knownSet.has(k))
+      .sort(),
+  ];
+
   const headers = [
     'QC Inspector',
     'Inspected TU Total',
     'Completed',
     'Defect',
+    ...orderedGases.map((g) => getGasConfig(g).name),
     'Work Days',
     'Avg TU / Day',
     'Last Inspected At',
@@ -78,6 +93,7 @@ export const exportQcStatsToCsv = (rows: QcPerformanceRow[]): void => {
     String(r.inspectedTotal),
     String(r.completed),
     String(r.defect),
+    ...orderedGases.map((g) => String(r.gasCounts?.[g] || 0)),
     String(r.workDays),
     String(r.avgPerDay),
     `"${r.lastInspectedAt ? new Date(r.lastInspectedAt).toLocaleString('zh-HK') : ''}"`,

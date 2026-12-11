@@ -9,6 +9,7 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
+import { getGasConfig } from '../../config/constants';
 import type { TuItem } from '../../types/qc';
 import { computeQcPerformanceStats } from '../../utils/analytics';
 
@@ -168,6 +169,25 @@ export function QcStatsTab({ data, qcInspectors, onExportStatsCsv }: QcStatsTabP
             </button>
           </div>
         </div>
+
+        {/* Gas Type Totals Strip */}
+        {summary.activeGasTypes.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 text-xs">
+            <span className="text-slate-500 font-semibold">氣體總計：</span>
+            {summary.activeGasTypes.map((gasKey) => {
+              const cfg = getGasConfig(gasKey);
+              return (
+                <span
+                  key={gasKey}
+                  className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg border font-semibold ${cfg.badge}`}
+                >
+                  <span>{cfg.name}</span>
+                  <span className="font-mono font-bold">{summary.gasTotals[gasKey] || 0}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Per-Inspector Table */}
@@ -175,17 +195,29 @@ export function QcStatsTab({ data, qcInspectors, onExportStatsCsv }: QcStatsTabP
         {summary.rows.length === 0 ? (
           <div className="p-12 text-center text-xs text-slate-400">尚無 QC 檢測統計資料</div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto custom-scrollbar">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
                   <th className="p-3 w-8"></th>
-                  <th className="p-3">QC 檢驗人員</th>
-                  <th className="p-3 text-right">檢測 TU 總數</th>
-                  <th className="p-3 text-right">已合格完成</th>
-                  <th className="p-3 text-right">有缺失</th>
-                  <th className="p-3 text-right">工作日數</th>
-                  <th className="p-3 text-right">日均檢測量</th>
+                  <th className="p-3 whitespace-nowrap">QC 檢驗人員</th>
+                  <th className="p-3 text-right whitespace-nowrap">檢測 TU 總數</th>
+                  <th className="p-3 text-right whitespace-nowrap">已合格完成</th>
+                  <th className="p-3 text-right whitespace-nowrap">有缺失</th>
+                  {summary.activeGasTypes.map((gasKey) => {
+                    const cfg = getGasConfig(gasKey);
+                    return (
+                      <th key={gasKey} className="px-2 py-3 text-right whitespace-nowrap">
+                        <span
+                          className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-bold ${cfg.badge}`}
+                        >
+                          {cfg.name}
+                        </span>
+                      </th>
+                    );
+                  })}
+                  <th className="p-3 text-right whitespace-nowrap">工作日數</th>
+                  <th className="p-3 text-right whitespace-nowrap">日均檢測量</th>
                   <th className="p-3 whitespace-nowrap">最近檢測時間</th>
                 </tr>
               </thead>
@@ -216,7 +248,9 @@ export function QcStatsTab({ data, qcInspectors, onExportStatsCsv }: QcStatsTabP
                             )
                           ) : null}
                         </td>
-                        <td className="p-3 font-bold text-slate-800">{row.inspector}</td>
+                        <td className="p-3 font-bold text-slate-800 whitespace-nowrap">
+                          {row.inspector}
+                        </td>
                         <td className="p-3 text-right font-mono font-bold text-slate-900">
                           {row.inspectedTotal}
                         </td>
@@ -226,10 +260,23 @@ export function QcStatsTab({ data, qcInspectors, onExportStatsCsv }: QcStatsTabP
                         <td className="p-3 text-right font-mono font-semibold text-rose-700">
                           {row.defect}
                         </td>
-                        <td className="p-3 text-right font-mono font-bold text-indigo-700">
+                        {summary.activeGasTypes.map((gasKey) => {
+                          const count = row.gasCounts[gasKey] || 0;
+                          return (
+                            <td
+                              key={gasKey}
+                              className={`px-2 py-3 text-right font-mono ${
+                                count > 0 ? 'font-semibold text-slate-800' : 'text-slate-300'
+                              }`}
+                            >
+                              {count > 0 ? count : '—'}
+                            </td>
+                          );
+                        })}
+                        <td className="p-3 text-right font-mono font-bold text-indigo-700 whitespace-nowrap">
                           {row.workDays} 日
                         </td>
-                        <td className="p-3 text-right font-mono text-slate-700">
+                        <td className="p-3 text-right font-mono text-slate-700 whitespace-nowrap">
                           {row.avgPerDay} 點/日
                         </td>
                         <td className="p-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
@@ -248,27 +295,50 @@ export function QcStatsTab({ data, qcInspectors, onExportStatsCsv }: QcStatsTabP
 
                       {isExpanded && (
                         <tr className="bg-slate-50/70">
-                          <td colSpan={8} className="px-6 py-3">
+                          <td colSpan={8 + summary.activeGasTypes.length} className="px-6 py-3">
                             <div className="text-[11px] font-bold text-slate-600 mb-2">
                               每日檢測明細（共 {row.workDays} 個工作日）
                             </div>
                             <div className="flex flex-wrap gap-2">
-                              {row.dailyBreakdown.map((day) => (
-                                <div
-                                  key={day.date}
-                                  className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-[11px] flex items-center space-x-2"
-                                >
-                                  <span className="font-mono font-semibold text-slate-700">
-                                    {day.date}
-                                  </span>
-                                  <span className="text-slate-300">|</span>
-                                  <span className="font-bold text-slate-900">{day.total} 點</span>
-                                  <span className="text-emerald-700">合格 {day.completed}</span>
-                                  {day.defect > 0 && (
-                                    <span className="text-rose-700">缺失 {day.defect}</span>
-                                  )}
-                                </div>
-                              ))}
+                              {row.dailyBreakdown.map((day) => {
+                                const dayGases = summary.activeGasTypes.filter(
+                                  (g) => (day.gasCounts[g] || 0) > 0,
+                                );
+                                return (
+                                  <div
+                                    key={day.date}
+                                    className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-[11px] flex flex-wrap items-center gap-x-2 gap-y-1"
+                                  >
+                                    <span className="font-mono font-semibold text-slate-700">
+                                      {day.date}
+                                    </span>
+                                    <span className="text-slate-300">|</span>
+                                    <span className="font-bold text-slate-900">{day.total} 點</span>
+                                    <span className="text-emerald-700">合格 {day.completed}</span>
+                                    {day.defect > 0 && (
+                                      <span className="text-rose-700">缺失 {day.defect}</span>
+                                    )}
+                                    {dayGases.length > 0 && (
+                                      <>
+                                        <span className="text-slate-300">|</span>
+                                        <div className="flex flex-wrap items-center gap-1">
+                                          {dayGases.map((gasKey) => {
+                                            const cfg = getGasConfig(gasKey);
+                                            return (
+                                              <span
+                                                key={gasKey}
+                                                className={`px-1.5 py-0.25 rounded border text-[10px] font-semibold ${cfg.badge}`}
+                                              >
+                                                {cfg.name} {day.gasCounts[gasKey]}
+                                              </span>
+                                            );
+                                          })}
+                                        </div>
+                                      </>
+                                    )}
+                                  </div>
+                                );
+                              })}
                             </div>
                           </td>
                         </tr>

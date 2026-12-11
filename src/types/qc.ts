@@ -253,6 +253,7 @@ export interface QcDailyCount {
   total: number;
   completed: number;
   defect: number;
+  gasCounts: Record<string, number>;
 }
 
 export interface QcPerformanceRow {
@@ -263,6 +264,7 @@ export interface QcPerformanceRow {
   workDays: number;
   avgPerDay: number;
   lastInspectedAt: string;
+  gasCounts: Record<string, number>;
   dailyBreakdown: QcDailyCount[];
 }
 
@@ -272,4 +274,6 @@ export interface QcPerformanceSummary {
   totalInspectedTu: number;
   totalWorkDays: number;
   avgTuPerWorkDay: number;
+  gasTotals: Record<string, number>;
+  activeGasTypes: string[];
 }

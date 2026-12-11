@@ -1,3 +1,4 @@
+import { GAS_KEYS } from '../config/constants';
 import type {
   DashboardSortBy,
   FilterCriteria,
@@ -282,10 +283,12 @@ export const computeQcPerformanceStats = (
     completed: number;
     defect: number;
     lastInspectedAt: string;
+    gasCounts: Record<string, number>;
     days: Record<string, QcDailyCount>;
   }
 
   const accMap: Record<string, Acc> = {};
+  const gasTotals: Record<string, number> = {};
 
   // Pre-seed configured QC roster so zero-activity inspectors are also visible
   rosterNames.forEach((rawName) => {
@@ -296,6 +299,7 @@ export const computeQcPerformanceStats = (
         completed: 0,
         defect: 0,
         lastInspectedAt: '',
+        gasCounts: {},
         days: {},
       };
     }
@@ -316,6 +320,7 @@ export const computeQcPerformanceStats = (
         completed: 0,
         defect: 0,
         lastInspectedAt: '',
+        gasCounts: {},
         days: {},
       };
     }
@@ -324,17 +329,28 @@ export const computeQcPerformanceStats = (
     if (item.status === 'Completed') entry.completed += 1;
     else if (item.status === 'Defect') entry.defect += 1;
 
+    const gasKey = String(item.gasType || '').trim().toUpperCase() || 'OTHER';
+    entry.gasCounts[gasKey] = (entry.gasCounts[gasKey] || 0) + 1;
+    gasTotals[gasKey] = (gasTotals[gasKey] || 0) + 1;
+
     if (item.inspectedAt && item.inspectedAt > entry.lastInspectedAt) {
       entry.lastInspectedAt = item.inspectedAt;
     }
 
     if (dateKey) {
       if (!entry.days[dateKey]) {
-        entry.days[dateKey] = { date: dateKey, total: 0, completed: 0, defect: 0 };
+        entry.days[dateKey] = {
+          date: dateKey,
+          total: 0,
+          completed: 0,
+          defect: 0,
+          gasCounts: {},
+        };
       }
       entry.days[dateKey].total += 1;
       if (item.status === 'Completed') entry.days[dateKey].completed += 1;
       else entry.days[dateKey].defect += 1;
+      entry.days[dateKey].gasCounts[gasKey] = (entry.days[dateKey].gasCounts[gasKey] || 0) + 1;
     }
   }
 
@@ -353,6 +369,7 @@ export const computeQcPerformanceStats = (
         workDays,
         avgPerDay,
         lastInspectedAt: acc.lastInspectedAt,
+        gasCounts: acc.gasCounts,
         dailyBreakdown,
       };
     })
@@ -368,11 +385,22 @@ export const computeQcPerformanceStats = (
   const avgTuPerWorkDay =
     totalWorkDays > 0 ? Math.round((totalInspectedTu / totalWorkDays) * 10) / 10 : 0;
 
+  const knownSet = new Set<string>(GAS_KEYS);
+  const extraGases = Object.keys(gasTotals)
+    .filter((k) => !knownSet.has(k) && (gasTotals[k] || 0) > 0)
+    .sort();
+  const activeGasTypes = [
+    ...GAS_KEYS.filter((k) => (gasTotals[k] || 0) > 0),
+    ...extraGases,
+  ];
+
   return {
     rows,
     activeInspectorCount,
     totalInspectedTu,
     totalWorkDays,
     avgTuPerWorkDay,
+    gasTotals,
+    activeGasTypes,
   };
 };
