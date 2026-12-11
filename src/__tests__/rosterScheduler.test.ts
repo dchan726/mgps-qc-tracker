@@ -24,10 +24,11 @@ describe('rosterScheduler', () => {
     expect(inferDefaultAvailableCodes(parsed.uniqueCodes)).toEqual(['D']);
   });
 
-  it('parses CSV with pure day numbers using referenceMonth and handles blank-means-available', () => {
-    const csv = ['Name,1,2,3', 'Alice,,AL,', 'Bob,OFF,,'].join('\n');
+  it('parses CSV with pure day numbers using referenceMonth and defaults blank cells to available even when other duty/site codes exist', () => {
+    const csv = ['Name,1,2,3', 'Alice,,AL,SiteB', 'Bob,OFF,,'].join('\n');
     const parsed = parseDutyRosterText(csv, { referenceMonth: '2026-12' });
     expect(parsed.dates).toEqual(['2026-12-01', '2026-12-02', '2026-12-03']);
+    expect(parsed.uniqueCodes[0]).toBe('');
     expect(inferDefaultAvailableCodes(parsed.uniqueCodes)).toEqual(['']);
   });
 

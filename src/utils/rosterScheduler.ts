@@ -338,8 +338,8 @@ export const parseDutyRosterText = (
   }
 
   const uniqueCodes = Array.from(codeSet).sort((a, b) => {
-    if (a === '') return 1;
-    if (b === '') return -1;
+    if (a === '') return -1;
+    if (b === '') return 1;
     return a.localeCompare(b, 'zh-Hant');
   });
 
@@ -351,14 +351,10 @@ export const parseDutyRosterText = (
 };
 
 export const inferDefaultAvailableCodes = (uniqueCodes: string[]): string[] => {
-  const nonEmptyAvailable = uniqueCodes.filter(
-    (code) => code !== '' && !LEAVE_OR_OFF_CODE_REGEX.test(code.trim()),
-  );
-  // If every single non-empty cell is a leave code (e.g., blank-means-working sheet), treat blank as available
-  if (nonEmptyAvailable.length === 0 && uniqueCodes.includes('')) {
+  if (uniqueCodes.includes('')) {
     return [''];
   }
-  return nonEmptyAvailable;
+  return uniqueCodes.filter((code) => !LEAVE_OR_OFF_CODE_REGEX.test(code.trim()));
 };
 
 /**

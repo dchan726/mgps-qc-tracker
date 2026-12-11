@@ -8,6 +8,7 @@ import {
   Lock,
   LockOpen,
   MessageSquare,
+  RotateCcw,
   Save,
   Sparkles,
   Trash2,
@@ -48,6 +49,7 @@ interface RosterTabProps {
 }
 
 interface StoredRosterPrefs {
+  version?: number;
   availableCodes?: string[];
   selectedStaff?: string[];
   dateOrder?: 'DM' | 'MD';
@@ -56,12 +58,20 @@ interface StoredRosterPrefs {
   defaultDailyRequired?: number;
 }
 
+const ROSTER_PREFS_VERSION = 2;
+
 const loadRosterPrefs = (): StoredRosterPrefs => {
   try {
     const raw = localStorage.getItem(ROSTER_PREFS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as StoredRosterPrefs;
-      if (parsed && typeof parsed === 'object') return parsed;
+      if (parsed && typeof parsed === 'object') {
+        // Ignore legacy v1 availableCodes so blank-is-default takes effect cleanly
+        if (parsed.version !== ROSTER_PREFS_VERSION) {
+          return { ...parsed, availableCodes: undefined };
+        }
+        return parsed;
+      }
     }
   } catch {
     // ignore
@@ -185,6 +195,7 @@ export function RosterTab({
   // Persist lightweight preferences
   useEffect(() => {
     saveRosterPrefs({
+      version: ROSTER_PREFS_VERSION,
       availableCodes,
       selectedStaff,
       dateOrder,
@@ -425,6 +436,12 @@ export function RosterTab({
     if (ok) {
       onNotify('已將排班表發佈至 QC 交接訊息版', 'success');
     }
+  };
+
+  const handleClearDraftSchedule = () => {
+    setDraftDays([]);
+    setEditingScheduleId(null);
+    onNotify('已清除目前排班結果', 'info');
   };
 
   const handleLoadSavedSchedule = (sched: SavedQcSchedule) => {
@@ -959,6 +976,16 @@ export function RosterTab({
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>匯出 CSV</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleClearDraftSchedule}
+                title="清除目前排班結果（含手動指派與鎖定）"
+                className="flex items-center space-x-1.5 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-semibold transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>一鍵清除</span>
               </button>
             </div>
           </div>
