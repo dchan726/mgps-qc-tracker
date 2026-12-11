@@ -1,0 +1,1320 @@
+import type React from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CalendarDays,
+  Copy,
+  Download,
+  Lock,
+  LockOpen,
+  MessageSquare,
+  Save,
+  Sparkles,
+  Trash2,
+  Upload,
+  Users,
+  X,
+} from 'lucide-react';
+import { ROSTER_PREFS_STORAGE_KEY } from '../../config/constants';
+import type {
+  RosterContinuityMode,
+  SavedQcSchedule,
+  SavedQcScheduleDay,
+  TuItem,
+} from '../../types/qc';
+import { exportScheduleToCsv } from '../../utils/exporters';
+import {
+  computeFairnessSummary,
+  computeHistoricalWorkDaysMap,
+  formatDateWithWeekday,
+  formatScheduleAsShareText,
+  generateFairSchedule,
+  inferDefaultAvailableCodes,
+  isWeekendDate,
+  parseDutyRosterText,
+} from '../../utils/rosterScheduler';
+
+interface RosterTabProps {
+  canManageRoster: boolean;
+  actorName: string;
+  activeInspector: string;
+  items: TuItem[];
+  qcInspectors: string[];
+  savedSchedules: SavedQcSchedule[];
+  onSaveSchedule: (schedule: SavedQcSchedule) => Promise<void>;
+  onDeleteSchedule: (id: string) => Promise<void>;
+  onPostToHandover: (content: string) => Promise<boolean>;
+  onNotify: (msg: string, type?: 'info' | 'success' | 'error') => void;
+}
+
+interface StoredRosterPrefs {
+  availableCodes?: string[];
+  selectedStaff?: string[];
+  dateOrder?: 'DM' | 'MD';
+  continuityMode?: RosterContinuityMode;
+  includeHistory?: boolean;
+  defaultDailyRequired?: number;
+}
+
+const loadRosterPrefs = (): StoredRosterPrefs => {
+  try {
+    const raw = localStorage.getItem(ROSTER_PREFS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as StoredRosterPrefs;
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+};
+
+const saveRosterPrefs = (prefs: StoredRosterPrefs) => {
+  try {
+    localStorage.setItem(ROSTER_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore
+  }
+};
+
+const getCurrentMonthStr = (): string => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+};
+
+const CONTINUITY_OPTIONS: Array<{ value: RosterContinuityMode; label: string }> = [
+  { value: 'consecutive', label: '盡量連續排班（減少交接）' },
+  { value: 'spread', label: '盡量分散輪替' },
+  { value: 'none', label: '不限制' },
+];
+
+export function RosterTab({
+  canManageRoster,
+  actorName,
+  activeInspector,
+  items,
+  qcInspectors,
+  savedSchedules,
+  onSaveSchedule,
+  onDeleteSchedule,
+  onPostToHandover,
+  onNotify,
+}: RosterTabProps) {
+  const initialPrefs = useMemo(() => loadRosterPrefs(), []);
+
+  // Admin editor states
+  const [rawText, setRawText] = useState('');
+  const [referenceMonth, setReferenceMonth] = useState(getCurrentMonthStr);
+  const [dateOrder, setDateOrder] = useState<'DM' | 'MD'>(initialPrefs.dateOrder || 'DM');
+  const [availableCodes, setAvailableCodes] = useState<string[]>(
+    initialPrefs.availableCodes || [],
+  );
+  const [selectedStaff, setSelectedStaff] = useState<string[]>(initialPrefs.selectedStaff || []);
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [defaultDailyRequired, setDefaultDailyRequired] = useState<number>(
+    initialPrefs.defaultDailyRequired ?? 1,
+  );
+  const [continuityMode, setContinuityMode] = useState<RosterContinuityMode>(
+    initialPrefs.continuityMode || 'consecutive',
+  );
+  const [includeHistory, setIncludeHistory] = useState<boolean>(
+    initialPrefs.includeHistory ?? false,
+  );
+
+  // Draft schedule state
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
+  const [scheduleTitle, setScheduleTitle] = useState('');
+  const [draftDays, setDraftDays] = useState<SavedQcScheduleDay[]>([]);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // QC read-only selected schedule
+  const [selectedViewScheduleId, setSelectedViewScheduleId] = useState<string>(
+    savedSchedules[0]?.id || '',
+  );
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (
+      savedSchedules.length > 0 &&
+      !savedSchedules.some((s) => s.id === selectedViewScheduleId)
+    ) {
+      setSelectedViewScheduleId(savedSchedules[0].id);
+    }
+  }, [savedSchedules, selectedViewScheduleId]);
+
+  const parsed = useMemo(
+    () => parseDutyRosterText(rawText, { referenceMonth, dateOrder }),
+    [rawText, referenceMonth, dateOrder],
+  );
+
+  // Sync detected codes, staff, and date range when a new roster is pasted
+  const lastParsedSigRef = useRef('');
+  useEffect(() => {
+    if (parsed.dates.length === 0 || parsed.rows.length === 0) return;
+    const sig = `${parsed.dates.join(',')}|${parsed.rows.map((r) => r.name).join(',')}`;
+    if (sig === lastParsedSigRef.current) return;
+    lastParsedSigRef.current = sig;
+
+    const prefs = loadRosterPrefs();
+    const inferredCodes = inferDefaultAvailableCodes(parsed.uniqueCodes);
+    const savedValidCodes = (prefs.availableCodes || []).filter((c) =>
+      parsed.uniqueCodes.includes(c),
+    );
+    setAvailableCodes(savedValidCodes.length > 0 ? savedValidCodes : inferredCodes);
+
+    const parsedNames = parsed.rows.map((r) => r.name);
+    const savedValidStaff = (prefs.selectedStaff || []).filter((n) => parsedNames.includes(n));
+    if (savedValidStaff.length > 0) {
+      setSelectedStaff(savedValidStaff);
+    } else if (qcInspectors.length > 0) {
+      const rosterLowerSet = new Set(qcInspectors.map((n) => n.trim().toLowerCase()));
+      const matched = parsedNames.filter((n) => rosterLowerSet.has(n.trim().toLowerCase()));
+      setSelectedStaff(matched.length > 0 ? matched : parsedNames);
+    } else {
+      setSelectedStaff(parsedNames);
+    }
+
+    setStartDate(parsed.dates[0]);
+    setEndDate(parsed.dates[parsed.dates.length - 1]);
+    setScheduleTitle(`${parsed.dates[0]} ~ ${parsed.dates[parsed.dates.length - 1]}`);
+    setEditingScheduleId(null);
+  }, [parsed, qcInspectors]);
+
+  // Persist lightweight preferences
+  useEffect(() => {
+    saveRosterPrefs({
+      availableCodes,
+      selectedStaff,
+      dateOrder,
+      continuityMode,
+      includeHistory,
+      defaultDailyRequired,
+    });
+  }, [
+    availableCodes,
+    selectedStaff,
+    dateOrder,
+    continuityMode,
+    includeHistory,
+    defaultDailyRequired,
+  ]);
+
+  const historicalDaysMap = useMemo(
+    () => computeHistoricalWorkDaysMap(items, savedSchedules, editingScheduleId || undefined),
+    [items, savedSchedules, editingScheduleId],
+  );
+
+  const availableCodeSet = useMemo(() => new Set(availableCodes), [availableCodes]);
+
+  const availabilityMatrix = useMemo(() => {
+    const matrix: Record<string, Record<string, boolean>> = {};
+    parsed.rows.forEach((row) => {
+      const map: Record<string, boolean> = {};
+      parsed.dates.forEach((d) => {
+        const val = row.cells[d] ?? '';
+        map[d] = availableCodeSet.has(val);
+      });
+      matrix[row.name] = map;
+    });
+    return matrix;
+  }, [parsed, availableCodeSet]);
+
+  const rangedDates = useMemo(() => {
+    if (parsed.dates.length === 0) return [];
+    return parsed.dates.filter((d) => {
+      if (startDate && d < startDate) return false;
+      if (endDate && d > endDate) return false;
+      return true;
+    });
+  }, [parsed.dates, startDate, endDate]);
+
+  const participatingStaff = useMemo(() => {
+    if (parsed.rows.length > 0) {
+      const parsedNames = parsed.rows.map((r) => r.name);
+      return parsedNames.filter((n) => selectedStaff.includes(n));
+    }
+    // When viewing/editing a saved schedule without pasted sheet
+    const set = new Set<string>(qcInspectors);
+    draftDays.forEach((day) => day.assigned.forEach((p) => set.add(p)));
+    return Array.from(set);
+  }, [parsed.rows, selectedStaff, qcInspectors, draftDays]);
+
+  const availDaysCountMap = useMemo(() => {
+    const counts: Record<string, number> = {};
+    participatingStaff.forEach((name) => {
+      counts[name] = draftDays.filter(
+        (day) => day.required > 0 && Boolean(availabilityMatrix[name]?.[day.date]),
+      ).length;
+    });
+    return counts;
+  }, [participatingStaff, draftDays, availabilityMatrix]);
+
+  const liveFairnessSummary = useMemo(
+    () =>
+      computeFairnessSummary(
+        participatingStaff,
+        draftDays,
+        availDaysCountMap,
+        historicalDaysMap,
+        includeHistory,
+      ),
+    [participatingStaff, draftDays, availDaysCountMap, historicalDaysMap, includeHistory],
+  );
+
+  const shortfallDays = useMemo(
+    () => draftDays.filter((d) => d.required > 0 && d.assigned.length < d.required),
+    [draftDays],
+  );
+
+  const handleCsvUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setRawText(String(reader.result || ''));
+      onNotify(`已載入檔案 ${file.name}`, 'info');
+    };
+    reader.readAsText(file, 'utf-8');
+    e.target.value = '';
+  };
+
+  const handleToggleCode = (code: string) => {
+    setAvailableCodes((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code],
+    );
+  };
+
+  const handleToggleStaff = (name: string) => {
+    setSelectedStaff((prev) =>
+      prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name],
+    );
+  };
+
+  const handleAutoGenerate = (overrideDailyReq?: Record<string, number>) => {
+    const targetDates = rangedDates.length > 0 ? rangedDates : draftDays.map((d) => d.date);
+    if (targetDates.length === 0) {
+      onNotify('請先貼上或匯入 Google Sheet 當值表', 'error');
+      return;
+    }
+    if (participatingStaff.length === 0) {
+      onNotify('請至少勾選一位參與排班的 QC 人員', 'error');
+      return;
+    }
+
+    const existingDayMap = new Map(draftDays.map((d) => [d.date, d]));
+    const dailyRequired: Record<string, number> = {};
+    const lockedAssignments: Record<string, string[]> = {};
+
+    targetDates.forEach((d) => {
+      const existing = existingDayMap.get(d);
+      if (overrideDailyReq && d in overrideDailyReq) {
+        dailyRequired[d] = overrideDailyReq[d];
+      } else if (existing) {
+        dailyRequired[d] = existing.required;
+      } else {
+        dailyRequired[d] = defaultDailyRequired;
+      }
+
+      if (existing?.locked && existing.assigned.length > 0) {
+        lockedAssignments[d] = existing.assigned;
+      }
+    });
+
+    const result = generateFairSchedule({
+      dates: targetDates,
+      staffNames: participatingStaff,
+      availability: availabilityMatrix,
+      dailyRequired,
+      lockedAssignments,
+      historicalDays: historicalDaysMap,
+      includeHistory,
+      continuityMode,
+    });
+
+    setDraftDays(result.days);
+    if (!scheduleTitle.trim()) {
+      setScheduleTitle(`${targetDates[0]} ~ ${targetDates[targetDates.length - 1]}`);
+    }
+
+    if (result.shortfalls.length > 0) {
+      onNotify(`已完成自動排班，但有 ${result.shortfalls.length} 天可用人數不足`, 'info');
+    } else {
+      onNotify('已完成公平自動排班', 'success');
+    }
+  };
+
+  const handleSkipWeekends = () => {
+    const targetDates = rangedDates.length > 0 ? rangedDates : draftDays.map((d) => d.date);
+    if (targetDates.length === 0) return;
+
+    if (draftDays.length === 0) {
+      const override: Record<string, number> = {};
+      targetDates.forEach((d) => {
+        override[d] = isWeekendDate(d) ? 0 : defaultDailyRequired;
+      });
+      handleAutoGenerate(override);
+    } else {
+      setDraftDays((prev) =>
+        prev.map((d) =>
+          isWeekendDate(d.date) ? { ...d, required: 0, assigned: [], locked: false } : d,
+        ),
+      );
+      onNotify('已將週末設為跳過（0 人），可再按「自動公平排班」重新平衡', 'info');
+    }
+  };
+
+  const handleApplyDefaultReqAll = () => {
+    if (draftDays.length === 0) {
+      handleAutoGenerate();
+      return;
+    }
+    setDraftDays((prev) => prev.map((d) => ({ ...d, required: defaultDailyRequired })));
+    onNotify(`已將全部日期需求人數設為 ${defaultDailyRequired} 人`, 'info');
+  };
+
+  const updateDay = (date: string, updater: (day: SavedQcScheduleDay) => SavedQcScheduleDay) => {
+    setDraftDays((prev) => prev.map((d) => (d.date === date ? updater(d) : d)));
+  };
+
+  const buildCurrentSchedulePayload = (): SavedQcSchedule => {
+    const nowIso = new Date().toISOString();
+    const existing = editingScheduleId
+      ? savedSchedules.find((s) => s.id === editingScheduleId)
+      : null;
+    const sortedDays = [...draftDays].sort((a, b) => a.date.localeCompare(b.date));
+    const sDate = sortedDays[0]?.date || startDate;
+    const eDate = sortedDays[sortedDays.length - 1]?.date || endDate;
+    return {
+      id: existing?.id || `SCH-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: scheduleTitle.trim() || `${sDate} ~ ${eDate}`,
+      startDate: sDate,
+      endDate: eDate,
+      continuityMode,
+      includeHistory,
+      days: sortedDays,
+      createdBy: existing?.createdBy || actorName || 'Admin',
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+  };
+
+  const handleSaveCurrentSchedule = async () => {
+    if (draftDays.length === 0) return;
+    const payload = buildCurrentSchedulePayload();
+    await onSaveSchedule(payload);
+    setEditingScheduleId(payload.id);
+    onNotify('已儲存排班表（QC 可即時檢視）', 'success');
+  };
+
+  const handleCopyShareText = async (schedule: Pick<SavedQcSchedule, 'title' | 'days'>) => {
+    const text = formatScheduleAsShareText(schedule);
+    try {
+      await navigator.clipboard.writeText(text);
+      onNotify('已複製排班純文字，可直接貼到 WhatsApp', 'success');
+    } catch {
+      onNotify('複製失敗，請手動選取複製', 'error');
+    }
+  };
+
+  const handlePostScheduleToHandover = async () => {
+    if (draftDays.length === 0) return;
+    const text = formatScheduleAsShareText(buildCurrentSchedulePayload());
+    const ok = await onPostToHandover(text);
+    if (ok) {
+      onNotify('已將排班表發佈至 QC 交接訊息版', 'success');
+    }
+  };
+
+  const handleLoadSavedSchedule = (sched: SavedQcSchedule) => {
+    setEditingScheduleId(sched.id);
+    setScheduleTitle(sched.title);
+    setStartDate(sched.startDate);
+    setEndDate(sched.endDate);
+    setContinuityMode(sched.continuityMode);
+    setIncludeHistory(sched.includeHistory);
+    setDraftDays(sched.days.map((d) => ({ ...d, assigned: [...d.assigned] })));
+    onNotify(`已載入班表「${sched.title}」`, 'info');
+  };
+
+  const currentViewSchedule = useMemo(
+    () => savedSchedules.find((s) => s.id === selectedViewScheduleId) || savedSchedules[0] || null,
+    [savedSchedules, selectedViewScheduleId],
+  );
+
+  const qcViewTally = useMemo(() => {
+    if (!currentViewSchedule) return [];
+    const map: Record<string, number> = {};
+    currentViewSchedule.days.forEach((d) => {
+      if (d.required <= 0) return;
+      d.assigned.forEach((p) => {
+        map[p] = (map[p] || 0) + 1;
+      });
+    });
+    return Object.entries(map).sort(
+      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-Hant'),
+    );
+  }, [currentViewSchedule]);
+
+  // ==================== QC READ-ONLY VIEW ====================
+  if (!canManageRoster) {
+    const currentSchedule = currentViewSchedule;
+    const qcTally = qcViewTally;
+
+    return (
+      <div className="space-y-4">
+        <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-bold text-slate-800 text-base flex items-center space-x-2">
+              <CalendarDays className="w-5 h-5 text-sky-600" />
+              <span>QC 排班表</span>
+            </h2>
+
+            {savedSchedules.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={currentSchedule?.id || ''}
+                  onChange={(e) => setSelectedViewScheduleId(e.target.value)}
+                  className="bg-slate-50 border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold outline-none"
+                >
+                  {savedSchedules.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title}
+                    </option>
+                  ))}
+                </select>
+
+                {currentSchedule && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyShareText(currentSchedule)}
+                    className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>複製純文字</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {!currentSchedule ? (
+            <div className="py-12 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+              管理員尚未發佈排班表
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className="lg:col-span-2 overflow-x-auto custom-scrollbar border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
+                      <th className="px-3 py-2.5 whitespace-nowrap">日期</th>
+                      <th className="px-3 py-2.5 whitespace-nowrap text-center">需求人數</th>
+                      <th className="px-3 py-2.5">負責 QC</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {currentSchedule.days
+                      .filter((d) => d.required > 0 || d.assigned.length > 0)
+                      .map((day) => {
+                        const isMine =
+                          Boolean(activeInspector) && day.assigned.includes(activeInspector);
+                        return (
+                          <tr
+                            key={day.date}
+                            className={isMine ? 'bg-sky-50/70' : 'hover:bg-slate-50'}
+                          >
+                            <td className="px-3 py-2.5 font-mono font-semibold text-slate-800 whitespace-nowrap">
+                              {formatDateWithWeekday(day.date)}
+                            </td>
+                            <td className="px-3 py-2.5 text-center text-slate-600">
+                              {day.required}
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <div className="flex flex-wrap gap-1.5">
+                                {day.assigned.length === 0 ? (
+                                  <span className="text-slate-400">未指派</span>
+                                ) : (
+                                  day.assigned.map((person) => {
+                                    const mine = person === activeInspector;
+                                    return (
+                                      <span
+                                        key={person}
+                                        className={`px-2 py-0.5 rounded-full font-semibold border ${
+                                          mine
+                                            ? 'bg-sky-600 text-white border-sky-700'
+                                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                                        }`}
+                                      >
+                                        {person}
+                                        {mine ? '（我）' : ''}
+                                      </span>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-3 h-fit">
+                <div className="font-bold text-slate-700 text-xs flex items-center space-x-1.5">
+                  <Users className="w-4 h-4 text-sky-600" />
+                  <span>本輪排班日數統計</span>
+                </div>
+                <div className="space-y-1.5">
+                  {qcTally.map(([name, cnt]) => {
+                    const mine = name === activeInspector;
+                    return (
+                      <div
+                        key={name}
+                        className={`flex items-center justify-between px-3 py-2 rounded-lg border text-xs ${
+                          mine
+                            ? 'bg-sky-50 border-sky-300 font-bold text-sky-900'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <span>
+                          {name}
+                          {mine ? '（我）' : ''}
+                        </span>
+                        <span className="font-mono font-bold text-sky-700">{cnt} 天</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ==================== ADMIN SCHEDULER WORKBENCH ====================
+  return (
+    <div className="space-y-5">
+      {/* Step 1: Import Google Sheet Duty Roster */}
+      <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-bold text-slate-800 text-base flex items-center space-x-2">
+            <CalendarDays className="w-5 h-5 text-sky-600" />
+            <span>QC 公平排班</span>
+          </h2>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <label className="flex items-center space-x-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
+              <span className="text-slate-500">參考月份:</span>
+              <input
+                type="month"
+                value={referenceMonth}
+                onChange={(e) => setReferenceMonth(e.target.value)}
+                className="bg-transparent font-mono font-semibold text-slate-700 outline-none"
+              />
+            </label>
+
+            <div className="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setDateOrder('DM')}
+                className={`px-2 py-1 rounded text-[11px] font-semibold transition ${
+                  dateOrder === 'DM' ? 'bg-white text-sky-700 shadow-2xs' : 'text-slate-500'
+                }`}
+              >
+                日/月
+              </button>
+              <button
+                type="button"
+                onClick={() => setDateOrder('MD')}
+                className={`px-2 py-1 rounded text-[11px] font-semibold transition ${
+                  dateOrder === 'MD' ? 'bg-white text-sky-700 shadow-2xs' : 'text-slate-500'
+                }`}
+              >
+                月/日
+              </button>
+            </div>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,.tsv,.txt"
+              onChange={handleCsvUpload}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center space-x-1 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>上傳 CSV</span>
+            </button>
+
+            {rawText && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRawText('');
+                  lastParsedSigRef.current = '';
+                }}
+                className="px-2.5 py-1.5 text-slate-500 hover:text-rose-600 rounded-lg font-medium transition"
+              >
+                清空貼上區
+              </button>
+            )}
+          </div>
+        </div>
+
+        <textarea
+          rows={4}
+          value={rawText}
+          onChange={(e) => setRawText(e.target.value)}
+          placeholder="從 Google Sheet 選取「人名 × 日期」範圍按 Ctrl+C，在此處直接 Ctrl+V 貼上（或按右上角上傳 CSV）..."
+          className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-xs font-mono focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none resize-y"
+        />
+
+        {parsed.warnings.length > 0 && (
+          <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-3 py-2 text-xs space-y-0.5">
+            {parsed.warnings.map((w, idx) => (
+              <div key={idx} className="flex items-center space-x-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{w}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Code & Staff Filters after parsing */}
+        {parsed.dates.length > 0 && parsed.rows.length > 0 && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+            {/* Available Codes */}
+            <div className="bg-slate-50 rounded-xl border border-slate-200 p-3.5 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-700">
+                  勾選代表「可排班」的代號（已辨識 {parsed.dates.length} 天）
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  已選 {availableCodes.length}/{parsed.uniqueCodes.length}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {parsed.uniqueCodes.map((code) => {
+                  const active = availableCodeSet.has(code);
+                  return (
+                    <button
+                      key={code || '__BLANK__'}
+                      type="button"
+                      onClick={() => handleToggleCode(code)}
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                        active
+                          ? 'bg-emerald-600 text-white border-emerald-700'
+                          : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      {code === '' ? '(空白)' : code}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Participating Staff */}
+            <div className="bg-slate-50 rounded-xl border border-slate-200 p-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-slate-700">
+                  勾選參與本次排班人員（{participatingStaff.length}/{parsed.rows.length}）
+                </span>
+                <div className="flex items-center space-x-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedStaff(parsed.rows.map((r) => r.name))}
+                    className="text-sky-600 hover:underline font-medium"
+                  >
+                    全選
+                  </button>
+                  {qcInspectors.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const set = new Set(qcInspectors.map((n) => n.trim().toLowerCase()));
+                        setSelectedStaff(
+                          parsed.rows
+                            .map((r) => r.name)
+                            .filter((n) => set.has(n.trim().toLowerCase())),
+                        );
+                      }}
+                      className="text-indigo-600 hover:underline font-medium"
+                    >
+                      僅系統 QC
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedStaff([])}
+                    className="text-slate-500 hover:underline font-medium"
+                  >
+                    清除
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto custom-scrollbar">
+                {parsed.rows.map((row) => {
+                  const active = selectedStaff.includes(row.name);
+                  return (
+                    <button
+                      key={row.name}
+                      type="button"
+                      onClick={() => handleToggleStaff(row.name)}
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                        active
+                          ? 'bg-sky-600 text-white border-sky-700'
+                          : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      {row.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Step 2: Scheduling Controls */}
+      {(parsed.dates.length > 0 || draftDays.length > 0) && (
+        <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-5 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="space-y-1">
+              <label className="font-bold text-slate-600 block">班表名稱</label>
+              <input
+                type="text"
+                value={scheduleTitle}
+                onChange={(e) => setScheduleTitle(e.target.value)}
+                placeholder="例如：12月第3週 MGPS 排班"
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-sky-500"
+              />
+            </div>
+
+            {parsed.dates.length > 0 && (
+              <>
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-600 block">起始日期</label>
+                  <select
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono outline-none"
+                  >
+                    {parsed.dates.map((d) => (
+                      <option key={d} value={d}>
+                        {formatDateWithWeekday(d)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-600 block">結束日期</label>
+                  <select
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono outline-none"
+                  >
+                    {parsed.dates.map((d) => (
+                      <option key={d} value={d}>
+                        {formatDateWithWeekday(d)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
+
+            <div className="space-y-1">
+              <label className="font-bold text-slate-600 block">預設每日需求人數</label>
+              <div className="flex items-center space-x-1.5">
+                <input
+                  type="number"
+                  min={0}
+                  max={20}
+                  value={defaultDailyRequired}
+                  onChange={(e) =>
+                    setDefaultDailyRequired(Math.max(0, Number(e.target.value) || 0))
+                  }
+                  className="w-16 px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono text-center outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyDefaultReqAll}
+                  className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition whitespace-nowrap"
+                >
+                  套用全部
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSkipWeekends}
+                  className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition whitespace-nowrap"
+                >
+                  跳過週末
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <div className="flex items-center space-x-1.5">
+                <span className="font-bold text-slate-600">排班偏好:</span>
+                <div className="flex flex-wrap bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                  {CONTINUITY_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setContinuityMode(opt.value)}
+                      className={`px-2.5 py-1 rounded-md font-semibold transition ${
+                        continuityMode === opt.value
+                          ? 'bg-sky-600 text-white'
+                          : 'text-slate-600 hover:bg-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="flex items-center space-x-1.5 cursor-pointer select-none bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={includeHistory}
+                  onChange={(e) => setIncludeHistory(e.target.checked)}
+                  className="rounded text-sky-600 focus:ring-sky-500"
+                />
+                <span>納入歷史累計工作日數</span>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleAutoGenerate()}
+              className="flex items-center space-x-1.5 px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold shadow-xs transition"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>一鍵自動公平排班</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Step 3: Interactive Schedule Table + Fairness Summary */}
+      {draftDays.length > 0 && (
+        <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold text-slate-800 text-sm">
+              排班結果與微調
+              {editingScheduleId && (
+                <span className="ml-2 text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full font-semibold">
+                  編輯已存班表
+                </span>
+              )}
+            </h3>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => void handleSaveCurrentSchedule()}
+                className="flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold transition"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>儲存班表</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleCopyShareText(buildCurrentSchedulePayload())}
+                className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>複製 WhatsApp 純文字</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handlePostScheduleToHandover()}
+                className="flex items-center space-x-1.5 px-3 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg font-semibold transition"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>發佈至交接訊息版</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => exportScheduleToCsv(buildCurrentSchedulePayload())}
+                className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>匯出 CSV</span>
+              </button>
+            </div>
+          </div>
+
+          {shortfallDays.length > 0 && (
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-3.5 py-2.5 text-xs flex items-center space-x-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+              <span>
+                有 <strong>{shortfallDays.length}</strong> 天可用當值人數少於需求：
+                {shortfallDays.map((d) => d.date).join('、')}
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            {/* Daily Schedule Editor */}
+            <div className="lg:col-span-2 overflow-x-auto custom-scrollbar border border-slate-200 rounded-xl">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
+                    <th className="px-3 py-2.5 whitespace-nowrap">日期</th>
+                    <th className="px-2 py-2.5 whitespace-nowrap text-center">需求人數</th>
+                    <th className="px-2 py-2.5 whitespace-nowrap">當日可出勤</th>
+                    <th className="px-3 py-2.5">指派 QC</th>
+                    <th className="px-2 py-2.5 text-center whitespace-nowrap">鎖定</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {draftDays.map((day) => {
+                    const weekend = isWeekendDate(day.date);
+                    const availToday = participatingStaff.filter((s) =>
+                      Boolean(availabilityMatrix[s]?.[day.date]),
+                    );
+                    const isShortfall = day.required > 0 && day.assigned.length < day.required;
+                    const unassignedAvail = availToday.filter((s) => !day.assigned.includes(s));
+                    const unassignedOther = participatingStaff.filter(
+                      (s) => !availToday.includes(s) && !day.assigned.includes(s),
+                    );
+
+                    return (
+                      <tr
+                        key={day.date}
+                        className={`${
+                          day.required === 0
+                            ? 'bg-slate-50/70 text-slate-400'
+                            : isShortfall
+                              ? 'bg-rose-50/40'
+                              : weekend
+                                ? 'bg-amber-50/30'
+                                : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <td className="px-3 py-2 font-mono font-semibold whitespace-nowrap">
+                          <span className={weekend ? 'text-amber-700' : 'text-slate-800'}>
+                            {formatDateWithWeekday(day.date)}
+                          </span>
+                        </td>
+
+                        <td className="px-2 py-2 whitespace-nowrap text-center">
+                          <div className="inline-flex items-center border border-slate-300 rounded-lg bg-white overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateDay(day.date, (cur) => {
+                                  const nextReq = Math.max(0, cur.required - 1);
+                                  return {
+                                    ...cur,
+                                    required: nextReq,
+                                    assigned: nextReq === 0 ? [] : cur.assigned,
+                                  };
+                                })
+                              }
+                              className="px-1.5 py-0.5 hover:bg-slate-100 text-slate-600 font-bold"
+                            >
+                              -
+                            </button>
+                            <span className="px-2 font-mono font-bold text-slate-800">
+                              {day.required}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateDay(day.date, (cur) => ({
+                                  ...cur,
+                                  required: cur.required + 1,
+                                }))
+                              }
+                              className="px-1.5 py-0.5 hover:bg-slate-100 text-slate-600 font-bold"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </td>
+
+                        <td className="px-2 py-2 whitespace-nowrap text-[11px] text-slate-500">
+                          {parsed.rows.length > 0 ? (
+                            <span title={availToday.join('、')}>
+                              {availToday.length} 人
+                            </span>
+                          ) : (
+                            <span>—</span>
+                          )}
+                        </td>
+
+                        <td className="px-3 py-2">
+                          {day.required === 0 ? (
+                            <span className="text-[11px] text-slate-400">跳過</span>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {day.assigned.map((person) => (
+                                <span
+                                  key={person}
+                                  className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 border border-sky-200 font-semibold"
+                                >
+                                  <span>{person}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateDay(day.date, (cur) => ({
+                                        ...cur,
+                                        assigned: cur.assigned.filter((p) => p !== person),
+                                      }))
+                                    }
+                                    className="text-sky-600 hover:text-rose-600"
+                                    title="移除"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </span>
+                              ))}
+
+                              {(unassignedAvail.length > 0 || unassignedOther.length > 0) && (
+                                <select
+                                  value=""
+                                  onChange={(e) => {
+                                    const picked = e.target.value;
+                                    if (!picked) return;
+                                    updateDay(day.date, (cur) => ({
+                                      ...cur,
+                                      assigned: cur.assigned.includes(picked)
+                                        ? cur.assigned
+                                        : [...cur.assigned, picked],
+                                    }));
+                                  }}
+                                  className="border border-slate-300 rounded-lg px-2 py-0.5 text-[11px] bg-white text-slate-600 outline-none"
+                                >
+                                  <option value="">+ 指派...</option>
+                                  {unassignedAvail.map((s) => (
+                                    <option key={s} value={s}>
+                                      {s}
+                                    </option>
+                                  ))}
+                                  {unassignedOther.map((s) => (
+                                    <option key={s} value={s}>
+                                      {s}（非當值）
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+
+                              {isShortfall && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold">
+                                  缺 {day.required - day.assigned.length} 人
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="px-2 py-2 text-center">
+                          {day.required > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateDay(day.date, (cur) => ({ ...cur, locked: !cur.locked }))
+                              }
+                              title={day.locked ? '已鎖定（重排不覆蓋）' : '點擊鎖定此日人選'}
+                              className={`p-1 rounded transition ${
+                                day.locked
+                                  ? 'bg-amber-100 text-amber-700'
+                                  : 'text-slate-300 hover:text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              {day.locked ? (
+                                <Lock className="w-3.5 h-3.5" />
+                              ) : (
+                                <LockOpen className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Live Fairness Summary */}
+            <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-3 h-fit">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-800 text-xs flex items-center space-x-1.5">
+                  <Users className="w-4 h-4 text-sky-600" />
+                  <span>公平度統計</span>
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  {includeHistory ? '含歷史累計' : '本次時段'}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[11px] border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500">
+                      <th className="py-1.5 pr-2">QC</th>
+                      {parsed.rows.length > 0 && (
+                        <th className="py-1.5 px-1 text-right">可出勤</th>
+                      )}
+                      <th className="py-1.5 px-1 text-right">本次</th>
+                      {includeHistory && (
+                        <>
+                          <th className="py-1.5 px-1 text-right">歷史</th>
+                          <th className="py-1.5 px-1 text-right">合計</th>
+                        </>
+                      )}
+                      <th className="py-1.5 pl-1 text-right">差值</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/70">
+                    {liveFairnessSummary.map((row) => (
+                      <tr key={row.name}>
+                        <td className="py-2 pr-2 font-bold text-slate-800">{row.name}</td>
+                        {parsed.rows.length > 0 && (
+                          <td className="py-2 px-1 text-right font-mono text-slate-500">
+                            {row.availableDays}
+                          </td>
+                        )}
+                        <td className="py-2 px-1 text-right font-mono font-bold text-sky-700">
+                          {row.assignedDays}
+                        </td>
+                        {includeHistory && (
+                          <>
+                            <td className="py-2 px-1 text-right font-mono text-slate-500">
+                              {row.historicalDays}
+                            </td>
+                            <td className="py-2 px-1 text-right font-mono font-bold text-slate-800">
+                              {row.totalDays}
+                            </td>
+                          </>
+                        )}
+                        <td className="py-2 pl-1 text-right font-mono">
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-semibold ${
+                              Math.abs(row.deltaFromAvg) <= 0.6
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : row.deltaFromAvg > 0
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-sky-100 text-sky-800'
+                            }`}
+                          >
+                            {row.deltaFromAvg > 0 ? `+${row.deltaFromAvg}` : row.deltaFromAvg}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Step 4: Saved Schedules History */}
+      {savedSchedules.length > 0 && (
+        <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-5 space-y-3">
+          <h3 className="font-bold text-slate-800 text-sm">
+            已儲存排班表（{savedSchedules.length}）
+          </h3>
+          <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+            {savedSchedules.map((sched) => {
+              const activeDayCount = sched.days.filter((d) => d.required > 0).length;
+              const isConfirming = confirmDeleteId === sched.id;
+              return (
+                <div
+                  key={sched.id}
+                  className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-slate-50"
+                >
+                  <div>
+                    <div className="font-bold text-slate-800">{sched.title}</div>
+                    <div className="text-[11px] text-slate-400 font-mono">
+                      {sched.startDate} ~ {sched.endDate} · {activeDayCount} 天
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleLoadSavedSchedule(sched)}
+                      className="px-2.5 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg font-semibold transition"
+                    >
+                      載入微調
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyShareText(sched)}
+                      className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition"
+                    >
+                      複製文字
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportScheduleToCsv(sched)}
+                      className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition"
+                    >
+                      CSV
+                    </button>
+                    {isConfirming ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await onDeleteSchedule(sched.id);
+                            if (editingScheduleId === sched.id) setEditingScheduleId(null);
+                            setConfirmDeleteId(null);
+                            onNotify('已刪除排班表', 'info');
+                          }}
+                          className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold transition"
+                        >
+                          確認刪除
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg font-medium transition"
+                        >
+                          取消
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(sched.id)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                        title="刪除排班表"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

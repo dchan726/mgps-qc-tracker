@@ -16,7 +16,9 @@ describe('permissions', () => {
       canViewChangeLogs: true,
       canExportCsv: true,
       canUseHandoverBoard: true,
-      allowedTabs: ['dashboard', 'table', 'upload', 'qc_stats', 'logs', 'settings'],
+      canViewRoster: true,
+      canManageRoster: true,
+      allowedTabs: ['dashboard', 'table', 'roster', 'upload', 'qc_stats', 'logs', 'settings'],
     });
   });
 
@@ -29,7 +31,9 @@ describe('permissions', () => {
       canViewChangeLogs: false,
       canExportCsv: true,
       canUseHandoverBoard: true,
-      allowedTabs: ['dashboard', 'table'],
+      canViewRoster: true,
+      canManageRoster: false,
+      allowedTabs: ['dashboard', 'table', 'roster'],
     });
   });
 
@@ -42,6 +46,8 @@ describe('permissions', () => {
       canViewChangeLogs: false,
       canExportCsv: false,
       canUseHandoverBoard: false,
+      canViewRoster: false,
+      canManageRoster: false,
       allowedTabs: ['dashboard', 'table'],
     });
   });

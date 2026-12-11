@@ -26,6 +26,7 @@ import type {
   HandoverMessage,
   ImportRecord,
   QcStatus,
+  SavedQcSchedule,
   TuItem,
   UserRole,
 } from '../types/qc';
@@ -177,6 +178,16 @@ const getHandoverMessageDoc = (docId: string) => {
   return doc(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'handover_messages', docId);
 };
 
+const getQcSchedulesCollection = () => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return collection(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'qc_schedules');
+};
+
+const getQcScheduleDoc = (docId: string) => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return doc(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'qc_schedules', docId);
+};
+
 const getInspectorsDoc = () => {
   if (!dbInstance) throw new Error('Firestore not initialized');
   return doc(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'app_config', 'inspectors');
@@ -264,6 +275,7 @@ export interface FirestoreSubscriptionCallbacks {
   onInspectorsUpdate: (names: string[]) => void;
   onQuickRemarksUpdate: (messages: string[]) => void;
   onHandoverMessagesUpdate: (messages: Record<string, unknown>[]) => void;
+  onQcSchedulesUpdate: (schedules: Record<string, unknown>[]) => void;
   onError?: (error: unknown) => void;
 }
 
@@ -347,6 +359,22 @@ export const subscribeFirestoreData = (
         },
         (error) => {
           console.error('Firestore Handover Messages Listener Error:', error);
+        },
+      ),
+    );
+
+    unsubs.push(
+      onSnapshot(
+        getQcSchedulesCollection(),
+        (snapshot) => {
+          const schedules: Record<string, unknown>[] = [];
+          snapshot.forEach((docSnap) => {
+            schedules.push({ id: docSnap.id, ...docSnap.data() });
+          });
+          callbacks.onQcSchedulesUpdate(schedules);
+        },
+        (error) => {
+          console.error('Firestore QC Schedules Listener Error:', error);
         },
       ),
     );
@@ -502,6 +530,16 @@ export const firebaseOps = {
   deleteHandoverMessage: async (id: string): Promise<void> => {
     if (!authInstance?.currentUser || !dbInstance) return;
     await deleteDoc(getHandoverMessageDoc(id));
+  },
+
+  saveQcSchedule: async (schedule: SavedQcSchedule): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance) return;
+    await setDoc(getQcScheduleDoc(schedule.id), schedule, { merge: true });
+  },
+
+  deleteQcSchedule: async (id: string): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance) return;
+    await deleteDoc(getQcScheduleDoc(id));
   },
 
   clearChangeLogs: async (entries: ChangeLogEntry[]): Promise<void> => {

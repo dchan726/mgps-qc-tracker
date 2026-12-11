@@ -13,6 +13,7 @@ import { BackupModal } from './components/modals/BackupModal';
 import { BatchAuditModal } from './components/modals/BatchAuditModal';
 import { EditTuModal } from './components/modals/EditTuModal';
 import { ResetModal } from './components/modals/ResetModal';
+import { RosterTab } from './components/roster/RosterTab';
 import { SettingsTab } from './components/settings/SettingsTab';
 import { QcStatsTab } from './components/stats/QcStatsTab';
 import { TableTab } from './components/table/TableTab';
@@ -99,6 +100,7 @@ export function App() {
     qcInspectors,
     quickRemarks,
     handoverMessages,
+    qcSchedules,
     isCloudConnected,
     isSyncing,
     recordChangeLog,
@@ -121,6 +123,8 @@ export function App() {
     toggleHandoverResolved,
     toggleHandoverPinned,
     deleteHandoverMessage,
+    saveQcSchedule,
+    deleteQcSchedule,
     appendItems,
     replaceAllItems,
     clearAllItems,
@@ -912,6 +916,21 @@ export function App() {
             onApplyQuickRemark={handleApplyQuickRemark}
             onEditItem={setEditingItem}
             onDeleteItem={(id) => void handleDeleteItem(id)}
+          />
+        )}
+
+        {activeTab === 'roster' && permissions.canViewRoster && (
+          <RosterTab
+            canManageRoster={permissions.canManageRoster}
+            actorName={actorName}
+            activeInspector={activeInspector}
+            items={data}
+            qcInspectors={qcInspectors}
+            savedSchedules={qcSchedules}
+            onSaveSchedule={saveQcSchedule}
+            onDeleteSchedule={deleteQcSchedule}
+            onPostToHandover={handleAddHandoverMessage}
+            onNotify={showToast}
           />
         )}
 

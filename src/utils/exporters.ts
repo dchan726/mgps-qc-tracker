@@ -1,6 +1,7 @@
 import { SCHEDULE_STATUS_MAP, getStatusConfig } from '../config/constants';
-import type { QcPerformanceRow, TuItem } from '../types/qc';
+import type { QcPerformanceRow, SavedQcSchedule, TuItem } from '../types/qc';
 import { cleanSupplyZone, sanitizeItem } from './normalizers';
+import { formatDateWithWeekday } from './rosterScheduler';
 import { evaluateItemSchedule } from './schedule';
 
 const triggerFileDownload = (blob: Blob, filename: string) => {
@@ -86,6 +87,38 @@ export const exportQcStatsToCsv = (rows: QcPerformanceRow[]): void => {
     '\uFEFF' + [headers.join(','), ...csvRows.map((r) => r.join(','))].join('\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   triggerFileDownload(blob, `MGPS_QC_Stats_${new Date().toISOString().slice(0, 10)}.csv`);
+};
+
+export const exportScheduleToCsv = (
+  schedule: Pick<SavedQcSchedule, 'title' | 'startDate' | 'endDate' | 'days'>,
+): void => {
+  const headers = ['Date', 'Weekday', 'Required QC', 'Assigned QC', 'Status'];
+  const csvRows = schedule.days.map((d) => {
+    const label = formatDateWithWeekday(d.date);
+    const weekdayMatch = /\(([^)]+)\)/.exec(label);
+    const weekday = weekdayMatch ? weekdayMatch[1] : '';
+    const status =
+      d.required <= 0
+        ? '跳過'
+        : d.assigned.length >= d.required
+          ? '已排滿'
+          : `缺 ${d.required - d.assigned.length} 人`;
+    return [
+      `"${d.date}"`,
+      `"${weekday}"`,
+      String(d.required),
+      `"${d.assigned.join('、').replace(/"/g, '""')}"`,
+      `"${status}"`,
+    ];
+  });
+
+  const csvContent =
+    '\uFEFF' + [headers.join(','), ...csvRows.map((r) => r.join(','))].join('\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const suffix = schedule.startDate && schedule.endDate
+    ? `${schedule.startDate}_${schedule.endDate}`
+    : new Date().toISOString().slice(0, 10);
+  triggerFileDownload(blob, `MGPS_QC_Schedule_${suffix}.csv`);
 };
 
 export const exportBackupToJson = (data: TuItem[]): void => {

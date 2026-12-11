@@ -21,7 +21,7 @@ export type DashboardSortBy =
 export type TableSortBy = 'tuNo' | 'supply' | 'status';
 
 export type StartupTab = 'dashboard' | 'table' | 'upload';
-export type ActiveTab = StartupTab | 'qc_stats' | 'logs' | 'settings';
+export type ActiveTab = StartupTab | 'roster' | 'qc_stats' | 'logs' | 'settings';
 
 export type UserRole = 'admin' | 'qc' | 'guest';
 
@@ -33,6 +33,8 @@ export interface RolePermissions {
   canViewChangeLogs: boolean;
   canExportCsv: boolean;
   canUseHandoverBoard: boolean;
+  canViewRoster: boolean;
+  canManageRoster: boolean;
   allowedTabs: ActiveTab[];
 }
 
@@ -133,6 +135,28 @@ export interface HandoverMessage {
   resolved?: boolean;
   resolvedBy?: string;
   resolvedAt?: string;
+}
+
+export type RosterContinuityMode = 'consecutive' | 'spread' | 'none';
+
+export interface SavedQcScheduleDay {
+  date: string; // YYYY-MM-DD
+  required: number;
+  assigned: string[];
+  locked?: boolean;
+}
+
+export interface SavedQcSchedule {
+  id: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  continuityMode: RosterContinuityMode;
+  includeHistory: boolean;
+  days: SavedQcScheduleDay[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ChangeLogEntry {

@@ -3,6 +3,7 @@ import {
   ArchiveRestore,
   ArrowLeftRight,
   BarChart3,
+  CalendarDays,
   ClipboardList,
   Download,
   FileUp,
@@ -169,6 +170,20 @@ export function Header({
               {filteredCount}
             </span>
           </button>
+
+          {permissions.allowedTabs.includes('roster') && (
+            <button
+              onClick={() => onTabChange('roster')}
+              className={`flex items-center space-x-2 px-4 py-2.5 text-xs font-medium border-b-2 transition whitespace-nowrap ${
+                activeTab === 'roster'
+                  ? 'border-sky-400 text-sky-400 bg-slate-800/60 rounded-t-lg'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <CalendarDays className="w-4 h-4" />
+              <span>QC 排班</span>
+            </button>
+          )}
 
           {permissions.allowedTabs.includes('upload') && (
             <button

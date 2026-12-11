@@ -1,0 +1,194 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeHistoricalWorkDaysMap,
+  formatScheduleAsShareText,
+  generateFairSchedule,
+  inferDefaultAvailableCodes,
+  parseDutyRosterText,
+} from '../utils/rosterScheduler';
+
+describe('rosterScheduler', () => {
+  it('parses Google Sheet TSV with D/M dates and skips weekday sub-header row', () => {
+    const tsv = [
+      '姓名\t14/12\t15/12\t16/12\t17/12',
+      '星期\t一\t二\t三\t四',
+      '小明\tD\tD\tAL\tD',
+      '小華\tOFF\tD\tD\tD',
+      'Total\t1\t2\t1\t2',
+    ].join('\n');
+
+    const parsed = parseDutyRosterText(tsv, { referenceMonth: '2026-12', dateOrder: 'DM' });
+    expect(parsed.dates).toEqual(['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17']);
+    expect(parsed.rows.map((r) => r.name)).toEqual(['小明', '小華']);
+    expect(parsed.rows[0].cells['2026-12-16']).toBe('AL');
+    expect(inferDefaultAvailableCodes(parsed.uniqueCodes)).toEqual(['D']);
+  });
+
+  it('parses CSV with pure day numbers using referenceMonth and handles blank-means-available', () => {
+    const csv = ['Name,1,2,3', 'Alice,,AL,', 'Bob,OFF,,'].join('\n');
+    const parsed = parseDutyRosterText(csv, { referenceMonth: '2026-12' });
+    expect(parsed.dates).toEqual(['2026-12-01', '2026-12-02', '2026-12-03']);
+    expect(inferDefaultAvailableCodes(parsed.uniqueCodes)).toEqual(['']);
+  });
+
+  it('balances days fairly and prefers consecutive blocks by default', () => {
+    const dates = [
+      '2026-12-14',
+      '2026-12-15',
+      '2026-12-16',
+      '2026-12-17',
+      '2026-12-18',
+      '2026-12-19',
+    ];
+    const staffNames = ['Alice', 'Bob', 'Charlie'];
+    const availability: Record<string, Record<string, boolean>> = {};
+    staffNames.forEach((s) => {
+      availability[s] = {};
+      dates.forEach((d) => {
+        availability[s][d] = true;
+      });
+    });
+    const dailyRequired: Record<string, number> = {};
+    dates.forEach((d) => {
+      dailyRequired[d] = 1;
+    });
+
+    const result = generateFairSchedule({
+      dates,
+      staffNames,
+      availability,
+      dailyRequired,
+      continuityMode: 'consecutive',
+    });
+
+    // Each person gets exactly 2 days, grouped in 2-day consecutive blocks
+    expect(result.shortfalls).toHaveLength(0);
+    expect(result.summary.map((s) => s.assignedDays)).toEqual([2, 2, 2]);
+    expect(result.days.map((d) => d.assigned[0])).toEqual([
+      'Alice',
+      'Alice',
+      'Bob',
+      'Bob',
+      'Charlie',
+      'Charlie',
+    ]);
+  });
+
+  it('rotates staff in spread mode without consecutive days when alternatives exist', () => {
+    const dates = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17'];
+    const staffNames = ['Alice', 'Bob'];
+    const availability = {
+      Alice: { '2026-12-14': true, '2026-12-15': true, '2026-12-16': true, '2026-12-17': true },
+      Bob: { '2026-12-14': true, '2026-12-15': true, '2026-12-16': true, '2026-12-17': true },
+    };
+    const dailyRequired = {
+      '2026-12-14': 1,
+      '2026-12-15': 1,
+      '2026-12-16': 1,
+      '2026-12-17': 1,
+    };
+
+    const result = generateFairSchedule({
+      dates,
+      staffNames,
+      availability,
+      dailyRequired,
+      continuityMode: 'spread',
+    });
+
+    expect(result.days.map((d) => d.assigned[0])).toEqual(['Alice', 'Bob', 'Alice', 'Bob']);
+  });
+
+  it('respects bottleneck days, locked days, shortfalls, and cumulative historical balance', () => {
+    const dates = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17'];
+    const staffNames = ['Alice', 'Bob'];
+    const availability = {
+      Alice: { '2026-12-14': true, '2026-12-15': true, '2026-12-16': true, '2026-12-17': false },
+      Bob: { '2026-12-14': true, '2026-12-15': true, '2026-12-16': true, '2026-12-17': false },
+    };
+    const dailyRequired = {
+      '2026-12-14': 1,
+      '2026-12-15': 1,
+      '2026-12-16': 1,
+      '2026-12-17': 1,
+    };
+
+    // Alice already has 5 historical days, Bob has 2 -> Bob should get all remaining non-locked days
+    const result = generateFairSchedule({
+      dates,
+      staffNames,
+      availability,
+      dailyRequired,
+      lockedAssignments: { '2026-12-14': ['Alice'] },
+      historicalDays: { Alice: 5, Bob: 2 },
+      includeHistory: true,
+      continuityMode: 'consecutive',
+    });
+
+    expect(result.days[0].assigned).toEqual(['Alice']); // Locked
+    expect(result.days[0].locked).toBe(true);
+    expect(result.days[1].assigned).toEqual(['Bob']);
+    expect(result.days[2].assigned).toEqual(['Bob']);
+    expect(result.shortfalls).toEqual([{ date: '2026-12-17', required: 1, assigned: 0 }]);
+  });
+
+  it('aggregates unique historical working days across TU items and saved schedules without double counting', () => {
+    const counts = computeHistoricalWorkDaysMap(
+      [
+        {
+          id: '1',
+          fileName: '',
+          floor: '4/F',
+          supply: 'AVSU1',
+          gasType: 'OXY',
+          soaItem: '',
+          facility: '',
+          tuNo: 'TU-1',
+          nistNo: '',
+          lineValveNo: '',
+          status: 'Completed',
+          remark: '',
+          targetDate: '',
+          inspectedBy: '小明',
+          inspectedAt: '2026-12-10T04:00:00.000Z',
+          updatedAt: '',
+        },
+      ],
+      [
+        {
+          id: 'SCH-1',
+          title: 'W1',
+          startDate: '2026-12-10',
+          endDate: '2026-12-11',
+          continuityMode: 'consecutive',
+          includeHistory: false,
+          days: [
+            { date: '2026-12-10', required: 1, assigned: ['小明'] }, // Same date as TU item
+            { date: '2026-12-11', required: 1, assigned: ['小明', '小華'] },
+          ],
+          createdBy: 'Admin',
+          createdAt: '2026-12-09T00:00:00.000Z',
+          updatedAt: '2026-12-09T00:00:00.000Z',
+        },
+      ],
+    );
+
+    expect(counts['小明']).toBe(2);
+    expect(counts['小華']).toBe(1);
+  });
+
+  it('formats WhatsApp share text cleanly with weekdays and tally', () => {
+    const text = formatScheduleAsShareText({
+      title: '12月第3週',
+      days: [
+        { date: '2026-12-14', required: 1, assigned: ['小明'] },
+        { date: '2026-12-15', required: 0, assigned: [] },
+        { date: '2026-12-16', required: 1, assigned: ['小華'] },
+      ],
+    });
+    expect(text).toContain('【MGPS QC 檢驗排班】12月第3週');
+    expect(text).toContain('2026-12-14 (週一)：小明');
+    expect(text).not.toContain('2026-12-15');
+    expect(text).toContain('統計：小明 1 天 / 小華 1 天');
+  });
+});

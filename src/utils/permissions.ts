@@ -8,10 +8,14 @@ export const getRolePermissions = (role: UserRole): RolePermissions => ({
   canViewChangeLogs: role === 'admin',
   canExportCsv: role === 'admin' || role === 'qc',
   canUseHandoverBoard: role === 'admin' || role === 'qc',
+  canViewRoster: role === 'admin' || role === 'qc',
+  canManageRoster: role === 'admin',
   allowedTabs:
     role === 'admin'
-      ? ['dashboard', 'table', 'upload', 'qc_stats', 'logs', 'settings']
-      : ['dashboard', 'table'],
+      ? ['dashboard', 'table', 'roster', 'upload', 'qc_stats', 'logs', 'settings']
+      : role === 'qc'
+        ? ['dashboard', 'table', 'roster']
+        : ['dashboard', 'table'],
 });
 
 export const canDeleteHandoverMessage = (

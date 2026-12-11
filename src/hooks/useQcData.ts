@@ -7,6 +7,7 @@ import {
   INSPECTORS_STORAGE_KEY,
   MAX_CHANGE_LOGS,
   MAX_IMPORT_HISTORY,
+  QC_SCHEDULES_STORAGE_KEY,
   QUICK_REMARKS_STORAGE_KEY,
   getStatusConfig,
 } from '../config/constants';
@@ -22,12 +23,14 @@ import type {
   ImportRecord,
   ImportRecordStatus,
   QcStatus,
+  SavedQcSchedule,
   TuItem,
   UserRole,
 } from '../types/qc';
 import { sanitizeHandoverMessage, sortHandoverMessages } from '../utils/handover';
 import { sanitizeItem } from '../utils/normalizers';
 import { buildInspectionStamp, canDeleteHandoverMessage } from '../utils/permissions';
+import { sanitizeSavedSchedule, sortSavedSchedules } from '../utils/rosterScheduler';
 
 const VALID_IMPORT_STATUSES: ImportRecordStatus[] = ['success', 'duplicate', 'empty', 'error'];
 const VALID_LOG_ACTIONS: ChangeLogAction[] = [
@@ -195,6 +198,25 @@ const loadInitialHandoverMessages = (): HandoverMessage[] => {
   return [];
 };
 
+const loadInitialQcSchedules = (): SavedQcSchedule[] => {
+  try {
+    const saved = localStorage.getItem(QC_SCHEDULES_STORAGE_KEY);
+    if (saved) {
+      const parsed: unknown = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        return sortSavedSchedules(
+          parsed
+            .map(sanitizeSavedSchedule)
+            .filter((sched): sched is SavedQcSchedule => sched !== null),
+        );
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+};
+
 export const useQcData = (role: UserRole | null) => {
   const [data, setData] = useState<TuItem[]>(loadInitialData);
   const [importHistory, setImportHistory] = useState<ImportRecord[]>(loadInitialImportHistory);
@@ -204,6 +226,7 @@ export const useQcData = (role: UserRole | null) => {
   const [handoverMessages, setHandoverMessages] = useState<HandoverMessage[]>(
     loadInitialHandoverMessages,
   );
+  const [qcSchedules, setQcSchedules] = useState<SavedQcSchedule[]>(loadInitialQcSchedules);
   const [isCloudConnected, setIsCloudConnected] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -259,6 +282,14 @@ export const useQcData = (role: UserRole | null) => {
   }, [handoverMessages]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(QC_SCHEDULES_STORAGE_KEY, JSON.stringify(qcSchedules));
+    } catch (err) {
+      console.warn('Could not save QC schedules to localStorage:', err);
+    }
+  }, [qcSchedules]);
+
+  useEffect(() => {
     return () => {
       Object.values(remarkTimersRef.current).forEach(clearTimeout);
     };
@@ -310,6 +341,14 @@ export const useQcData = (role: UserRole | null) => {
             .filter((msg): msg is HandoverMessage => msg !== null),
         );
         setHandoverMessages(sanitized);
+      },
+      onQcSchedulesUpdate: (cloudSchedules) => {
+        const sanitized = sortSavedSchedules(
+          (cloudSchedules || [])
+            .map(sanitizeSavedSchedule)
+            .filter((sched): sched is SavedQcSchedule => sched !== null),
+        );
+        setQcSchedules(sanitized);
       },
       onError: (err) => {
         console.warn('Falling back to local storage due to cloud sync issue:', err);
@@ -783,6 +822,36 @@ export const useQcData = (role: UserRole | null) => {
     return true;
   };
 
+  const saveQcSchedule = async (schedule: SavedQcSchedule) => {
+    const nowIso = new Date().toISOString();
+    const record: SavedQcSchedule = {
+      ...schedule,
+      updatedAt: nowIso,
+      createdAt: schedule.createdAt || nowIso,
+    };
+    setQcSchedules((prev) =>
+      sortSavedSchedules([record, ...prev.filter((s) => s.id !== record.id)]),
+    );
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.saveQcSchedule(record);
+      } catch (err) {
+        console.error('Cloud save QC schedule failed:', err);
+      }
+    }
+  };
+
+  const deleteQcSchedule = async (id: string) => {
+    setQcSchedules((prev) => prev.filter((s) => s.id !== id));
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.deleteQcSchedule(id);
+      } catch (err) {
+        console.error('Cloud delete QC schedule failed:', err);
+      }
+    }
+  };
+
   const appendItems = async (freshItems: TuItem[]) => {
     setData((prev) => [...prev, ...freshItems]);
     if (isFirebaseConfigured) {
@@ -824,6 +893,7 @@ export const useQcData = (role: UserRole | null) => {
     qcInspectors,
     quickRemarks,
     handoverMessages,
+    qcSchedules,
     isCloudConnected,
     isSyncing,
     recordChangeLog,
@@ -846,6 +916,8 @@ export const useQcData = (role: UserRole | null) => {
     toggleHandoverResolved,
     toggleHandoverPinned,
     deleteHandoverMessage,
+    saveQcSchedule,
+    deleteQcSchedule,
     appendItems,
     replaceAllItems,
     clearAllItems,
