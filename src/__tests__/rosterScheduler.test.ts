@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getHkPublicHolidayName, isHkRedDay } from '../utils/hkHolidays';
 import {
   computeHistoricalWorkDaysMap,
   formatScheduleAsShareText,
@@ -191,5 +192,67 @@ describe('rosterScheduler', () => {
     expect(text).toContain('2026-12-14 (週一)：小明');
     expect(text).not.toContain('2026-12-15');
     expect(text).toContain('統計：小明 1 天 / 小華 1 天');
+  });
+
+  it('recognizes official Hong Kong public holidays and Sundays as red days', () => {
+    expect(getHkPublicHolidayName('2026-04-06')).toBe('清明節翌日');
+    expect(getHkPublicHolidayName('2026-12-25')).toBe('聖誕節');
+    expect(getHkPublicHolidayName('2027-02-09')).toBe('農曆年初四');
+    expect(isHkRedDay('2026-12-25')).toBe(true); // Christmas (Friday)
+    expect(isHkRedDay('2026-12-13')).toBe(true); // Normal Sunday
+    expect(isHkRedDay('2026-12-12')).toBe(false); // Normal Saturday (not a red day)
+    expect(isHkRedDay('2026-12-14')).toBe(false); // Normal Monday
+  });
+
+  it('splits days strictly equally when ignoreAvailabilityCount is true vs proportionally when false', () => {
+    const dates = [
+      '2026-12-14',
+      '2026-12-15',
+      '2026-12-16',
+      '2026-12-17',
+      '2026-12-18',
+      '2026-12-21',
+    ];
+    const staffNames = ['Alice', 'Bob'];
+    const availability = {
+      Alice: {
+        '2026-12-14': true,
+        '2026-12-15': true,
+        '2026-12-16': true,
+        '2026-12-17': true,
+        '2026-12-18': true,
+        '2026-12-21': true,
+      },
+      Bob: {
+        '2026-12-14': true,
+        '2026-12-15': true,
+        '2026-12-16': true,
+        '2026-12-17': false,
+        '2026-12-18': false,
+        '2026-12-21': false,
+      },
+    };
+    const dailyRequired: Record<string, number> = {};
+    dates.forEach((d) => {
+      dailyRequired[d] = 1;
+    });
+
+    const equalResult = generateFairSchedule({
+      dates,
+      staffNames,
+      availability,
+      dailyRequired,
+      ignoreAvailabilityCount: true,
+    });
+    expect(equalResult.summary.map((s) => s.assignedDays)).toEqual([3, 3]);
+
+    const proportionalResult = generateFairSchedule({
+      dates,
+      staffNames,
+      availability,
+      dailyRequired,
+      ignoreAvailabilityCount: false,
+    });
+    expect(proportionalResult.summary.map((s) => s.assignedDays)).toEqual([4, 2]);
   });
 });

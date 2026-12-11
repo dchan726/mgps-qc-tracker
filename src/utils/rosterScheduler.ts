@@ -5,6 +5,7 @@ import type {
   SavedQcScheduleDay,
   TuItem,
 } from '../types/qc';
+import { getHkPublicHolidayName } from './hkHolidays';
 import { toLocalDateKey } from './schedule';
 
 export interface ParsedDutyRow {
@@ -47,6 +48,7 @@ export interface FairScheduleInput {
   lockedAssignments?: Record<string, string[]>;
   historicalDays?: Record<string, number>;
   includeHistory?: boolean;
+  ignoreAvailabilityCount?: boolean;
   continuityMode?: RosterContinuityMode;
 }
 
@@ -401,15 +403,20 @@ export const computeHistoricalWorkDaysMap = (
 };
 
 /**
- * Water-filling fair target quota calculator.
- * Given each staff member's starting total (baseDays) and maximum additional assignable days (maxAdd),
- * distributes `totalToAssign` slots to minimize max total days across staff.
+ * Target quota calculator supporting two fairness modes:
+ * - ignoreAvailabilityCount = true (strict equal days / Min-Max water-filling):
+ *   having more available days does NOT increase your target share.
+ * - ignoreAvailabilityCount = false (proportional to available days via Sainte-Laguë):
+ *   distributes shifts proportionally to each staff member's available days.
  */
-const computeWaterFillingQuotas = (
+const computeTargetQuotas = (
   staffNames: string[],
   baseDays: Record<string, number>,
+  periodAssigned: Record<string, number>,
+  availDaysCount: Record<string, number>,
   maxAdditional: Record<string, number>,
   totalToAssign: number,
+  ignoreAvailabilityCount: boolean,
 ): Record<string, number> => {
   const quotas: Record<string, number> = {};
   staffNames.forEach((s) => {
@@ -422,6 +429,11 @@ const computeWaterFillingQuotas = (
     if (eligible.length === 0) break;
 
     eligible.sort((a, b) => {
+      if (!ignoreAvailabilityCount) {
+        const scoreA = ((periodAssigned[a] || 0) + quotas[a] + 0.5) / Math.max(1, availDaysCount[a] || 1);
+        const scoreB = ((periodAssigned[b] || 0) + quotas[b] + 0.5) / Math.max(1, availDaysCount[b] || 1);
+        if (Math.abs(scoreA - scoreB) > 1e-9) return scoreA - scoreB;
+      }
       const totalA = (baseDays[a] || 0) + quotas[a];
       const totalB = (baseDays[b] || 0) + quotas[b];
       if (totalA !== totalB) return totalA - totalB;
@@ -451,6 +463,7 @@ export const generateFairSchedule = (input: FairScheduleInput): FairScheduleResu
     lockedAssignments = {},
     historicalDays = {},
     includeHistory = false,
+    ignoreAvailabilityCount = true,
     continuityMode = 'consecutive',
   } = input;
 
@@ -541,11 +554,14 @@ export const generateFairSchedule = (input: FairScheduleInput): FairScheduleResu
     baseDaysByStaff[s] = (includeHistory ? histCount[s] : 0) + periodCount[s];
   });
 
-  const additionalQuotas = computeWaterFillingQuotas(
+  const additionalQuotas = computeTargetQuotas(
     staffNames,
     baseDaysByStaff,
+    periodCount,
+    availDaysCount,
     remainingAvailByStaff,
     remainingSlots,
+    ignoreAvailabilityCount,
   );
   const targetPeriodQuota: Record<string, number> = {};
   staffNames.forEach((s) => {
@@ -647,6 +663,11 @@ export const generateFairSchedule = (input: FairScheduleInput): FairScheduleResu
           if (gapA !== gapB) return gapB - gapA;
         }
 
+        if (!ignoreAvailabilityCount) {
+          const ratioA = periodCount[a] / Math.max(1, availDaysCount[a] || 1);
+          const ratioB = periodCount[b] / Math.max(1, availDaysCount[b] || 1);
+          if (Math.abs(ratioA - ratioB) > 1e-9) return ratioA - ratioB;
+        }
         if (totalA !== totalB) return totalA - totalB;
         if (periodCount[a] !== periodCount[b]) return periodCount[a] - periodCount[b];
 
@@ -742,12 +763,14 @@ export const formatScheduleAsShareText = (
   const header = `【MGPS QC 檢驗排班】${schedule.title}`;
   const dayLines = activeDays.map((day) => {
     const label = formatDateWithWeekday(day.date);
+    const holidayName = getHkPublicHolidayName(day.date);
+    const holidayTag = holidayName ? ` [${holidayName}]` : '';
     const people =
       day.assigned.length > 0
         ? day.assigned.join('、')
         : '（未指派）';
     const warn = day.assigned.length < day.required ? ` [缺 ${day.required - day.assigned.length} 人]` : '';
-    return `${label}：${people}${warn}`;
+    return `${label}${holidayTag}：${people}${warn}`;
   });
 
   const tally: Record<string, number> = {};

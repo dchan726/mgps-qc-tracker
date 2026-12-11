@@ -24,6 +24,7 @@ import type {
   TuItem,
 } from '../../types/qc';
 import { exportScheduleToCsv } from '../../utils/exporters';
+import { getHkPublicHolidayName, isHkRedDay } from '../../utils/hkHolidays';
 import {
   computeFairnessSummary,
   computeHistoricalWorkDaysMap,
@@ -58,6 +59,8 @@ interface StoredRosterPrefs {
   continuityMode?: RosterContinuityMode;
   includeHistory?: boolean;
   skipWeekends?: boolean;
+  skipRedDays?: boolean;
+  ignoreAvailabilityCount?: boolean;
   defaultDailyRequired?: number;
 }
 
@@ -146,6 +149,10 @@ export function RosterTab({
   const [skipWeekends, setSkipWeekends] = useState<boolean>(
     initialPrefs.skipWeekends ?? false,
   );
+  const [skipRedDays, setSkipRedDays] = useState<boolean>(initialPrefs.skipRedDays ?? true);
+  const [ignoreAvailabilityCount, setIgnoreAvailabilityCount] = useState<boolean>(
+    initialPrefs.ignoreAvailabilityCount ?? true,
+  );
 
   const yearOptions = useMemo(() => {
     const base = getCurrentYear();
@@ -229,6 +236,8 @@ export function RosterTab({
       continuityMode,
       includeHistory,
       skipWeekends,
+      skipRedDays,
+      ignoreAvailabilityCount,
       defaultDailyRequired,
     });
   }, [
@@ -240,6 +249,8 @@ export function RosterTab({
     continuityMode,
     includeHistory,
     skipWeekends,
+    skipRedDays,
+    ignoreAvailabilityCount,
     defaultDailyRequired,
   ]);
 
@@ -334,6 +345,9 @@ export function RosterTab({
     );
   };
 
+  const shouldSkipDate = (dateStr: string, skipWknd: boolean, skipRed: boolean): boolean =>
+    (skipWknd && isWeekendDate(dateStr)) || (skipRed && isHkRedDay(dateStr));
+
   const handleAutoGenerate = (overrideDailyReq?: Record<string, number>) => {
     const targetDates = rangedDates.length > 0 ? rangedDates : draftDays.map((d) => d.date);
     if (targetDates.length === 0) {
@@ -354,7 +368,7 @@ export function RosterTab({
       const isLocked = Boolean(existing?.locked && existing.assigned.length > 0);
       if (overrideDailyReq && d in overrideDailyReq) {
         dailyRequired[d] = overrideDailyReq[d];
-      } else if (skipWeekends && isWeekendDate(d) && !isLocked) {
+      } else if (shouldSkipDate(d, skipWeekends, skipRedDays) && !isLocked) {
         dailyRequired[d] = 0;
       } else if (existing) {
         dailyRequired[d] = existing.required;
@@ -375,6 +389,7 @@ export function RosterTab({
       lockedAssignments,
       historicalDays: historicalDaysMap,
       includeHistory,
+      ignoreAvailabilityCount,
       continuityMode,
     });
 
@@ -390,33 +405,32 @@ export function RosterTab({
     }
   };
 
-  const handleToggleSkipWeekends = (checked: boolean) => {
-    setSkipWeekends(checked);
-    if (draftDays.length > 0) {
-      setDraftDays((prev) =>
-        prev.map((d) => {
-          if (!isWeekendDate(d.date) || d.locked) return d;
-          if (checked) {
-            return { ...d, required: 0, assigned: [] };
-          }
-          return d.required === 0 ? { ...d, required: defaultDailyRequired } : d;
-        }),
-      );
-    }
+  const applySkipRulesToDraft = (nextSkipWeekends: boolean, nextSkipRedDays: boolean) => {
+    if (draftDays.length === 0) return;
+    setDraftDays((prev) =>
+      prev.map((d) => {
+        if (d.locked) return d;
+        const wasSkipped = shouldSkipDate(d.date, skipWeekends, skipRedDays);
+        const nowSkipped = shouldSkipDate(d.date, nextSkipWeekends, nextSkipRedDays);
+        if (nowSkipped) {
+          return { ...d, required: 0, assigned: [] };
+        }
+        if (wasSkipped && !nowSkipped && d.required === 0) {
+          return { ...d, required: defaultDailyRequired };
+        }
+        return d;
+      }),
+    );
   };
 
-  const handleApplyDefaultReqAll = () => {
-    if (draftDays.length === 0) {
-      handleAutoGenerate();
-      return;
-    }
-    setDraftDays((prev) =>
-      prev.map((d) => ({
-        ...d,
-        required: skipWeekends && isWeekendDate(d.date) && !d.locked ? 0 : defaultDailyRequired,
-      })),
-    );
-    onNotify(`已將需求人數設為 ${defaultDailyRequired} 人`, 'info');
+  const handleToggleSkipWeekends = (checked: boolean) => {
+    setSkipWeekends(checked);
+    applySkipRulesToDraft(checked, skipRedDays);
+  };
+
+  const handleToggleSkipRedDays = (checked: boolean) => {
+    setSkipRedDays(checked);
+    applySkipRulesToDraft(skipWeekends, checked);
   };
 
   const updateDay = (date: string, updater: (day: SavedQcScheduleDay) => SavedQcScheduleDay) => {
@@ -571,13 +585,24 @@ export function RosterTab({
                       .map((day) => {
                         const isMine =
                           Boolean(activeInspector) && day.assigned.includes(activeInspector);
+                        const holidayName = getHkPublicHolidayName(day.date);
+                        const redDay = isHkRedDay(day.date);
                         return (
                           <tr
                             key={day.date}
                             className={isMine ? 'bg-sky-50/70' : 'hover:bg-slate-50'}
                           >
-                            <td className="px-3 py-2.5 font-mono font-semibold text-slate-800 whitespace-nowrap">
-                              {formatDateWithWeekday(day.date)}
+                            <td className="px-3 py-2.5 font-mono font-semibold whitespace-nowrap">
+                              <div className="flex items-center space-x-1.5">
+                                <span className={redDay ? 'text-rose-600' : 'text-slate-800'}>
+                                  {formatDateWithWeekday(day.date)}
+                                </span>
+                                {holidayName && (
+                                  <span className="font-sans text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200 font-semibold">
+                                    {holidayName}
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="px-3 py-2.5 text-center text-slate-600">
                               {day.required}
@@ -908,30 +933,21 @@ export function RosterTab({
 
             <div className="space-y-1">
               <label className="font-bold text-slate-600 block">預設每日需求人數</label>
-              <div className="flex items-center space-x-1.5">
-                <input
-                  type="number"
-                  min={0}
-                  max={20}
-                  value={defaultDailyRequired}
-                  onChange={(e) =>
-                    setDefaultDailyRequired(Math.max(0, Number(e.target.value) || 0))
-                  }
-                  className="w-16 px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono text-center outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={handleApplyDefaultReqAll}
-                  className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition whitespace-nowrap"
-                >
-                  套用全部
-                </button>
-              </div>
+              <input
+                type="number"
+                min={0}
+                max={20}
+                value={defaultDailyRequired}
+                onChange={(e) =>
+                  setDefaultDailyRequired(Math.max(0, Number(e.target.value) || 0))
+                }
+                className="w-24 px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono text-center outline-none"
+              />
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-            <div className="flex flex-wrap items-center gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
               <div className="flex items-center space-x-1.5">
                 <span className="font-bold text-slate-600">排班偏好:</span>
                 <div className="flex flex-wrap bg-slate-100 p-0.5 rounded-lg border border-slate-200">
@@ -960,6 +976,32 @@ export function RosterTab({
                   className="rounded text-sky-600 focus:ring-sky-500"
                 />
                 <span>跳過週末</span>
+              </label>
+
+              <label
+                className="flex items-center space-x-1.5 cursor-pointer select-none bg-rose-50/70 px-3 py-1.5 rounded-lg border border-rose-200 font-semibold text-rose-800"
+                title="自動略過星期日及香港公眾假期（2025–2027）"
+              >
+                <input
+                  type="checkbox"
+                  checked={skipRedDays}
+                  onChange={(e) => handleToggleSkipRedDays(e.target.checked)}
+                  className="rounded text-rose-600 focus:ring-rose-500"
+                />
+                <span>跳過紅日</span>
+              </label>
+
+              <label
+                className="flex items-center space-x-1.5 cursor-pointer select-none bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 font-semibold text-slate-700"
+                title="勾選後將絕對平分編更日數，不會因可出勤日子較多而被分配更多班次"
+              >
+                <input
+                  type="checkbox"
+                  checked={ignoreAvailabilityCount}
+                  onChange={(e) => setIgnoreAvailabilityCount(e.target.checked)}
+                  className="rounded text-sky-600 focus:ring-sky-500"
+                />
+                <span>忽視可出勤日數</span>
               </label>
 
               <label className="flex items-center space-x-1.5 cursor-pointer select-none bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 font-semibold text-slate-700">
@@ -1073,6 +1115,8 @@ export function RosterTab({
                 <tbody className="divide-y divide-slate-100">
                   {draftDays.map((day) => {
                     const weekend = isWeekendDate(day.date);
+                    const holidayName = getHkPublicHolidayName(day.date);
+                    const redDay = isHkRedDay(day.date);
                     const availToday = participatingStaff.filter((s) =>
                       Boolean(availabilityMatrix[s]?.[day.date]),
                     );
@@ -1090,15 +1134,32 @@ export function RosterTab({
                             ? 'bg-slate-50/70 text-slate-400'
                             : isShortfall
                               ? 'bg-rose-50/40'
-                              : weekend
-                                ? 'bg-amber-50/30'
-                                : 'hover:bg-slate-50'
+                              : redDay
+                                ? 'bg-rose-50/25'
+                                : weekend
+                                  ? 'bg-amber-50/30'
+                                  : 'hover:bg-slate-50'
                         }`}
                       >
                         <td className="px-3 py-2 font-mono font-semibold whitespace-nowrap">
-                          <span className={weekend ? 'text-amber-700' : 'text-slate-800'}>
-                            {formatDateWithWeekday(day.date)}
-                          </span>
+                          <div className="flex items-center space-x-1.5">
+                            <span
+                              className={
+                                redDay
+                                  ? 'text-rose-600'
+                                  : weekend
+                                    ? 'text-amber-700'
+                                    : 'text-slate-800'
+                              }
+                            >
+                              {formatDateWithWeekday(day.date)}
+                            </span>
+                            {holidayName && (
+                              <span className="font-sans text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200 font-semibold">
+                                {holidayName}
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         <td className="px-2 py-2 whitespace-nowrap text-center">
