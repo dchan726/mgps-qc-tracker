@@ -841,6 +841,7 @@ export function App() {
 
       <Header
         activeTab={activeTab}
+        tabOrder={settings.tabOrder}
         onTabChange={setActiveTab}
         role={role}
         permissions={permissions}

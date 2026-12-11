@@ -52,9 +52,12 @@ interface StoredRosterPrefs {
   version?: number;
   availableCodes?: string[];
   selectedStaff?: string[];
+  referenceYear?: number;
+  referenceMonthNum?: string;
   dateOrder?: 'DM' | 'MD';
   continuityMode?: RosterContinuityMode;
   includeHistory?: boolean;
+  skipWeekends?: boolean;
   defaultDailyRequired?: number;
 }
 
@@ -87,10 +90,14 @@ const saveRosterPrefs = (prefs: StoredRosterPrefs) => {
   }
 };
 
-const getCurrentMonthStr = (): string => {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-};
+const getCurrentYear = (): number => new Date().getFullYear();
+
+const getCurrentMonthNum = (): string => String(new Date().getMonth() + 1).padStart(2, '0');
+
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, idx) => ({
+  value: String(idx + 1).padStart(2, '0'),
+  label: `${idx + 1} 月`,
+}));
 
 const CONTINUITY_OPTIONS: Array<{ value: RosterContinuityMode; label: string }> = [
   { value: 'consecutive', label: '盡量連續排班（減少交接）' },
@@ -114,7 +121,12 @@ export function RosterTab({
 
   // Admin editor states
   const [rawText, setRawText] = useState('');
-  const [referenceMonth, setReferenceMonth] = useState(getCurrentMonthStr);
+  const [referenceYear, setReferenceYear] = useState<number>(
+    () => initialPrefs.referenceYear || getCurrentYear(),
+  );
+  const [referenceMonthNum, setReferenceMonthNum] = useState<string>(
+    () => initialPrefs.referenceMonthNum || getCurrentMonthNum(),
+  );
   const [dateOrder, setDateOrder] = useState<'DM' | 'MD'>(initialPrefs.dateOrder || 'DM');
   const [availableCodes, setAvailableCodes] = useState<string[]>(
     initialPrefs.availableCodes || [],
@@ -131,6 +143,19 @@ export function RosterTab({
   const [includeHistory, setIncludeHistory] = useState<boolean>(
     initialPrefs.includeHistory ?? false,
   );
+  const [skipWeekends, setSkipWeekends] = useState<boolean>(
+    initialPrefs.skipWeekends ?? false,
+  );
+
+  const yearOptions = useMemo(() => {
+    const base = getCurrentYear();
+    const list: number[] = [];
+    for (let y = base - 2; y <= base + 3; y++) list.push(y);
+    if (!list.includes(referenceYear)) list.push(referenceYear);
+    return list.sort((a, b) => a - b);
+  }, [referenceYear]);
+
+  const referenceMonth = `${referenceYear}-${referenceMonthNum}`;
 
   // Draft schedule state
   const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
@@ -198,17 +223,23 @@ export function RosterTab({
       version: ROSTER_PREFS_VERSION,
       availableCodes,
       selectedStaff,
+      referenceYear,
+      referenceMonthNum,
       dateOrder,
       continuityMode,
       includeHistory,
+      skipWeekends,
       defaultDailyRequired,
     });
   }, [
     availableCodes,
     selectedStaff,
+    referenceYear,
+    referenceMonthNum,
     dateOrder,
     continuityMode,
     includeHistory,
+    skipWeekends,
     defaultDailyRequired,
   ]);
 
@@ -320,15 +351,18 @@ export function RosterTab({
 
     targetDates.forEach((d) => {
       const existing = existingDayMap.get(d);
+      const isLocked = Boolean(existing?.locked && existing.assigned.length > 0);
       if (overrideDailyReq && d in overrideDailyReq) {
         dailyRequired[d] = overrideDailyReq[d];
+      } else if (skipWeekends && isWeekendDate(d) && !isLocked) {
+        dailyRequired[d] = 0;
       } else if (existing) {
         dailyRequired[d] = existing.required;
       } else {
         dailyRequired[d] = defaultDailyRequired;
       }
 
-      if (existing?.locked && existing.assigned.length > 0) {
+      if (isLocked && existing) {
         lockedAssignments[d] = existing.assigned;
       }
     });
@@ -356,23 +390,18 @@ export function RosterTab({
     }
   };
 
-  const handleSkipWeekends = () => {
-    const targetDates = rangedDates.length > 0 ? rangedDates : draftDays.map((d) => d.date);
-    if (targetDates.length === 0) return;
-
-    if (draftDays.length === 0) {
-      const override: Record<string, number> = {};
-      targetDates.forEach((d) => {
-        override[d] = isWeekendDate(d) ? 0 : defaultDailyRequired;
-      });
-      handleAutoGenerate(override);
-    } else {
+  const handleToggleSkipWeekends = (checked: boolean) => {
+    setSkipWeekends(checked);
+    if (draftDays.length > 0) {
       setDraftDays((prev) =>
-        prev.map((d) =>
-          isWeekendDate(d.date) ? { ...d, required: 0, assigned: [], locked: false } : d,
-        ),
+        prev.map((d) => {
+          if (!isWeekendDate(d.date) || d.locked) return d;
+          if (checked) {
+            return { ...d, required: 0, assigned: [] };
+          }
+          return d.required === 0 ? { ...d, required: defaultDailyRequired } : d;
+        }),
       );
-      onNotify('已將週末設為跳過（0 人），可再按「自動公平排班」重新平衡', 'info');
     }
   };
 
@@ -381,8 +410,13 @@ export function RosterTab({
       handleAutoGenerate();
       return;
     }
-    setDraftDays((prev) => prev.map((d) => ({ ...d, required: defaultDailyRequired })));
-    onNotify(`已將全部日期需求人數設為 ${defaultDailyRequired} 人`, 'info');
+    setDraftDays((prev) =>
+      prev.map((d) => ({
+        ...d,
+        required: skipWeekends && isWeekendDate(d.date) && !d.locked ? 0 : defaultDailyRequired,
+      })),
+    );
+    onNotify(`已將需求人數設為 ${defaultDailyRequired} 人`, 'info');
   };
 
   const updateDay = (date: string, updater: (day: SavedQcScheduleDay) => SavedQcScheduleDay) => {
@@ -626,13 +660,33 @@ export function RosterTab({
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <label className="flex items-center space-x-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
-              <span className="text-slate-500">參考月份:</span>
-              <input
-                type="month"
-                value={referenceMonth}
-                onChange={(e) => setReferenceMonth(e.target.value)}
-                className="bg-transparent font-mono font-semibold text-slate-700 outline-none"
-              />
+              <span className="text-slate-500">年份:</span>
+              <select
+                value={referenceYear}
+                onChange={(e) => setReferenceYear(Number(e.target.value))}
+                className="bg-transparent font-mono font-semibold text-slate-700 outline-none cursor-pointer"
+              >
+                {yearOptions.map((y) => (
+                  <option key={y} value={y}>
+                    {y} 年
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex items-center space-x-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
+              <span className="text-slate-500">月份:</span>
+              <select
+                value={referenceMonthNum}
+                onChange={(e) => setReferenceMonthNum(e.target.value)}
+                className="bg-transparent font-mono font-semibold text-slate-700 outline-none cursor-pointer"
+              >
+                {MONTH_OPTIONS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
             </label>
 
             <div className="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200">
@@ -872,13 +926,6 @@ export function RosterTab({
                 >
                   套用全部
                 </button>
-                <button
-                  type="button"
-                  onClick={handleSkipWeekends}
-                  className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition whitespace-nowrap"
-                >
-                  跳過週末
-                </button>
               </div>
             </div>
           </div>
@@ -904,6 +951,16 @@ export function RosterTab({
                   ))}
                 </div>
               </div>
+
+              <label className="flex items-center space-x-1.5 cursor-pointer select-none bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={skipWeekends}
+                  onChange={(e) => handleToggleSkipWeekends(e.target.checked)}
+                  className="rounded text-sky-600 focus:ring-sky-500"
+                />
+                <span>跳過週末</span>
+              </label>
 
               <label className="flex items-center space-x-1.5 cursor-pointer select-none bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 font-semibold text-slate-700">
                 <input

@@ -16,6 +16,7 @@ import type { ActiveTab, RolePermissions, UserRole } from '../types/qc';
 
 interface HeaderProps {
   activeTab: ActiveTab;
+  tabOrder: ActiveTab[];
   onTabChange: (tab: ActiveTab) => void;
   role: UserRole;
   permissions: RolePermissions;
@@ -32,6 +33,7 @@ interface HeaderProps {
 
 export function Header({
   activeTab,
+  tabOrder,
   onTabChange,
   role,
   permissions,
@@ -144,102 +146,74 @@ export function Header({
 
         {/* Navigation Tabs */}
         <div className="flex space-x-2 border-t border-slate-800 pt-2 pb-0 overflow-x-auto custom-scrollbar">
-          <button
-            onClick={() => onTabChange('dashboard')}
-            className={`flex items-center space-x-2 px-4 py-2.5 text-xs font-medium border-b-2 transition whitespace-nowrap ${
-              activeTab === 'dashboard'
-                ? 'border-sky-400 text-sky-400 bg-slate-800/60 rounded-t-lg'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <PieChart className="w-4 h-4" />
-            <span>進度分析</span>
-          </button>
-
-          <button
-            onClick={() => onTabChange('table')}
-            className={`flex items-center space-x-2 px-4 py-2.5 text-xs font-medium border-b-2 transition whitespace-nowrap ${
-              activeTab === 'table'
-                ? 'border-sky-400 text-sky-400 bg-slate-800/60 rounded-t-lg'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <ListChecks className="w-4 h-4" />
-            <span>終端組件清單與 QC 紀錄</span>
-            <span className="bg-sky-950 text-sky-300 px-2 py-0.5 rounded-full text-[10px] font-semibold border border-sky-800">
-              {filteredCount}
-            </span>
-          </button>
-
-          {permissions.allowedTabs.includes('roster') && (
-            <button
-              onClick={() => onTabChange('roster')}
-              className={`flex items-center space-x-2 px-4 py-2.5 text-xs font-medium border-b-2 transition whitespace-nowrap ${
-                activeTab === 'roster'
+          {tabOrder
+            .filter((tab) => permissions.allowedTabs.includes(tab))
+            .map((tab) => {
+              const isActive = activeTab === tab;
+              const tabClass = `flex items-center space-x-2 px-4 py-2.5 text-xs font-medium border-b-2 transition whitespace-nowrap ${
+                isActive
                   ? 'border-sky-400 text-sky-400 bg-slate-800/60 rounded-t-lg'
                   : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <CalendarDays className="w-4 h-4" />
-              <span>QC 排班</span>
-            </button>
-          )}
+              }`;
 
-          {permissions.allowedTabs.includes('upload') && (
-            <button
-              onClick={() => onTabChange('upload')}
-              className={`flex items-center space-x-2 px-4 py-2.5 text-xs font-medium border-b-2 transition whitespace-nowrap ${
-                activeTab === 'upload'
-                  ? 'border-sky-400 text-sky-400 bg-slate-800/60 rounded-t-lg'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <FileUp className="w-4 h-4" />
-              <span>匯入檔案</span>
-            </button>
-          )}
-
-          {permissions.allowedTabs.includes('qc_stats') && (
-            <button
-              onClick={() => onTabChange('qc_stats')}
-              className={`flex items-center space-x-2 px-4 py-2.5 text-xs font-medium border-b-2 transition whitespace-nowrap ${
-                activeTab === 'qc_stats'
-                  ? 'border-sky-400 text-sky-400 bg-slate-800/60 rounded-t-lg'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <BarChart3 className="w-4 h-4" />
-              <span>QC 統計</span>
-            </button>
-          )}
-
-          {permissions.allowedTabs.includes('logs') && (
-            <button
-              onClick={() => onTabChange('logs')}
-              className={`flex items-center space-x-2 px-4 py-2.5 text-xs font-medium border-b-2 transition whitespace-nowrap ${
-                activeTab === 'logs'
-                  ? 'border-sky-400 text-sky-400 bg-slate-800/60 rounded-t-lg'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <ClipboardList className="w-4 h-4" />
-              <span>更改紀錄</span>
-            </button>
-          )}
-
-          {permissions.allowedTabs.includes('settings') && (
-            <button
-              onClick={() => onTabChange('settings')}
-              className={`flex items-center space-x-2 px-4 py-2.5 text-xs font-medium border-b-2 transition whitespace-nowrap ${
-                activeTab === 'settings'
-                  ? 'border-sky-400 text-sky-400 bg-slate-800/60 rounded-t-lg'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Settings className="w-4 h-4" />
-              <span>設定</span>
-            </button>
-          )}
+              if (tab === 'dashboard') {
+                return (
+                  <button key={tab} onClick={() => onTabChange('dashboard')} className={tabClass}>
+                    <PieChart className="w-4 h-4" />
+                    <span>進度分析</span>
+                  </button>
+                );
+              }
+              if (tab === 'table') {
+                return (
+                  <button key={tab} onClick={() => onTabChange('table')} className={tabClass}>
+                    <ListChecks className="w-4 h-4" />
+                    <span>終端組件清單與 QC 紀錄</span>
+                    <span className="bg-sky-950 text-sky-300 px-2 py-0.5 rounded-full text-[10px] font-semibold border border-sky-800">
+                      {filteredCount}
+                    </span>
+                  </button>
+                );
+              }
+              if (tab === 'roster') {
+                return (
+                  <button key={tab} onClick={() => onTabChange('roster')} className={tabClass}>
+                    <CalendarDays className="w-4 h-4" />
+                    <span>QC 排班</span>
+                  </button>
+                );
+              }
+              if (tab === 'upload') {
+                return (
+                  <button key={tab} onClick={() => onTabChange('upload')} className={tabClass}>
+                    <FileUp className="w-4 h-4" />
+                    <span>匯入檔案</span>
+                  </button>
+                );
+              }
+              if (tab === 'qc_stats') {
+                return (
+                  <button key={tab} onClick={() => onTabChange('qc_stats')} className={tabClass}>
+                    <BarChart3 className="w-4 h-4" />
+                    <span>QC 統計</span>
+                  </button>
+                );
+              }
+              if (tab === 'logs') {
+                return (
+                  <button key={tab} onClick={() => onTabChange('logs')} className={tabClass}>
+                    <ClipboardList className="w-4 h-4" />
+                    <span>更改紀錄</span>
+                  </button>
+                );
+              }
+              return (
+                <button key={tab} onClick={() => onTabChange('settings')} className={tabClass}>
+                  <Settings className="w-4 h-4" />
+                  <span>設定</span>
+                </button>
+              );
+            })}
         </div>
       </div>
     </header>

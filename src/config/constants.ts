@@ -1,4 +1,5 @@
 import type {
+  ActiveTab,
   AppSettings,
   DashboardSortBy,
   GroupDimension,
@@ -188,8 +189,29 @@ export const TABLE_SORT_OPTIONS: Array<{ value: TableSortBy; label: string }> = 
 export const DEFAULT_TAB_OPTIONS: Array<{ value: StartupTab; label: string }> = [
   { value: 'dashboard', label: '進度分析' },
   { value: 'table', label: '終端組件清單與 QC 紀錄' },
+  { value: 'roster', label: 'QC 排班' },
   { value: 'upload', label: '匯入檔案' },
 ];
+
+export const DEFAULT_TAB_ORDER: ActiveTab[] = [
+  'dashboard',
+  'table',
+  'roster',
+  'upload',
+  'qc_stats',
+  'logs',
+  'settings',
+];
+
+export const TAB_LABEL_MAP: Record<ActiveTab, string> = {
+  dashboard: '進度分析',
+  table: '終端組件清單與 QC 紀錄',
+  roster: 'QC 排班',
+  upload: '匯入檔案',
+  qc_stats: 'QC 統計',
+  logs: '更改紀錄',
+  settings: '設定',
+};
 
 export const EMPTY_MULTI_FILTERS: MultiFilterValues = {
   gas: [],
@@ -202,6 +224,7 @@ export const EMPTY_MULTI_FILTERS: MultiFilterValues = {
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultTab: 'dashboard',
+  tabOrder: [...DEFAULT_TAB_ORDER],
   dashboardGroupBy: 'supply',
   dashboardSort: 'total_desc',
   tableGroupBy: 'supply',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_APP_SETTINGS } from '../config/constants';
+import { DEFAULT_APP_SETTINGS, DEFAULT_TAB_ORDER } from '../config/constants';
 import { sanitizeAppSettings } from '../utils/settings';
 
 describe('settings', () => {
@@ -34,6 +34,7 @@ describe('settings', () => {
 
     expect(result).toEqual({
       defaultTab: 'table',
+      tabOrder: DEFAULT_TAB_ORDER,
       dashboardGroupBy: 'floor',
       dashboardSort: 'passRate_asc',
       tableGroupBy: 'none',
@@ -92,5 +93,20 @@ describe('settings', () => {
     expect(result.dashboardSort).toBe(DEFAULT_APP_SETTINGS.dashboardSort);
     expect(result.tableGroupBy).toBe(DEFAULT_APP_SETTINGS.tableGroupBy);
     expect(result.tableSortBy).toBe(DEFAULT_APP_SETTINGS.tableSortBy);
+  });
+
+  it('sanitizes custom tabOrder by preserving valid order, deduplicating, and appending missing tabs', () => {
+    const result = sanitizeAppSettings({
+      tabOrder: ['roster', 'table', 'roster', 'invalid_tab', 'dashboard'],
+    });
+    expect(result.tabOrder).toEqual([
+      'roster',
+      'table',
+      'dashboard',
+      'upload',
+      'qc_stats',
+      'logs',
+      'settings',
+    ]);
   });
 });

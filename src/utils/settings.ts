@@ -2,6 +2,7 @@ import {
   DASHBOARD_SORT_OPTIONS,
   DEFAULT_APP_SETTINGS,
   DEFAULT_TAB_OPTIONS,
+  DEFAULT_TAB_ORDER,
   EMPTY_MULTI_FILTERS,
   GROUP_DIMENSION_OPTIONS,
   SCHEDULE_STATUS_KEYS,
@@ -10,6 +11,7 @@ import {
   TABLE_SORT_OPTIONS,
 } from '../config/constants';
 import type {
+  ActiveTab,
   AppSettings,
   DashboardSortBy,
   GroupDimension,
@@ -22,6 +24,7 @@ import type {
 } from '../types/qc';
 
 const VALID_STARTUP_TABS = new Set<string>(DEFAULT_TAB_OPTIONS.map((o) => o.value));
+const VALID_ACTIVE_TABS = new Set<string>(DEFAULT_TAB_ORDER);
 const VALID_GROUP_DIMS = new Set<string>(GROUP_DIMENSION_OPTIONS.map((o) => o.value));
 const VALID_TABLE_GROUPS = new Set<string>([...VALID_GROUP_DIMS, 'none']);
 const VALID_DASHBOARD_SORTS = new Set<string>(DASHBOARD_SORT_OPTIONS.map((o) => o.value));
@@ -43,9 +46,34 @@ export const cloneMultiFilters = (filters: MultiFilterValues): MultiFilterValues
 
 export const cloneAppSettings = (settings: AppSettings): AppSettings => ({
   ...settings,
+  tabOrder: [...settings.tabOrder],
   dashboardDefaultFilters: cloneMultiFilters(settings.dashboardDefaultFilters),
   tableDefaultFilters: cloneMultiFilters(settings.tableDefaultFilters),
 });
+
+const sanitizeTabOrder = (raw: unknown): ActiveTab[] => {
+  const result: ActiveTab[] = [];
+  const seen = new Set<ActiveTab>();
+  if (Array.isArray(raw)) {
+    raw.forEach((item) => {
+      const key = String(item);
+      if (VALID_ACTIVE_TABS.has(key)) {
+        const tab = key as ActiveTab;
+        if (!seen.has(tab)) {
+          seen.add(tab);
+          result.push(tab);
+        }
+      }
+    });
+  }
+  DEFAULT_TAB_ORDER.forEach((tab) => {
+    if (!seen.has(tab)) {
+      seen.add(tab);
+      result.push(tab);
+    }
+  });
+  return result;
+};
 
 const sanitizeMultiFilters = (raw: unknown): MultiFilterValues => {
   if (!raw || typeof raw !== 'object') return cloneMultiFilters(EMPTY_MULTI_FILTERS);
@@ -121,6 +149,7 @@ export const sanitizeAppSettings = (raw: unknown): AppSettings => {
 
   return {
     defaultTab,
+    tabOrder: sanitizeTabOrder(r.tabOrder),
     dashboardGroupBy,
     dashboardSort,
     tableGroupBy,

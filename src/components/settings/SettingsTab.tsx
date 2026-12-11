@@ -16,8 +16,10 @@ import {
   DASHBOARD_SORT_OPTIONS,
   DEFAULT_APP_SETTINGS,
   DEFAULT_TAB_OPTIONS,
+  DEFAULT_TAB_ORDER,
   EMPTY_MULTI_FILTERS,
   GROUP_DIMENSION_OPTIONS,
+  TAB_LABEL_MAP,
   TABLE_SORT_OPTIONS,
 } from '../../config/constants';
 import type {
@@ -198,6 +200,14 @@ export function SettingsTab({
     );
   };
 
+  const handleMoveTabOrder = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= draft.tabOrder.length) return;
+    const next = [...draft.tabOrder];
+    [next[index], next[target]] = [next[target], next[index]];
+    setDraft((prev) => ({ ...prev, tabOrder: next }));
+  };
+
   const handleSave = () => {
     onSaveSettings(cloneAppSettings(draft));
   };
@@ -252,6 +262,53 @@ export function SettingsTab({
               >
                 {opt.label}
               </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 1b. Tab Display Order */}
+        <div className="space-y-3 pt-2 border-t border-slate-100">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-bold text-slate-800 text-sm">分頁顯示排序</h3>
+            <button
+              type="button"
+              onClick={() => setDraft((prev) => ({ ...prev, tabOrder: [...DEFAULT_TAB_ORDER] }))}
+              className="text-[11px] text-slate-500 hover:text-sky-600 font-medium transition"
+            >
+              恢復預設順序
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {draft.tabOrder.map((tabKey, idx) => (
+              <div
+                key={tabKey}
+                className="inline-flex items-center space-x-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs"
+              >
+                <span className="font-mono text-[11px] text-slate-400 font-semibold">
+                  {idx + 1}.
+                </span>
+                <span className="font-semibold text-slate-700">{TAB_LABEL_MAP[tabKey]}</span>
+                <div className="flex items-center space-x-0.5 pl-1 border-l border-slate-200">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => handleMoveTabOrder(idx, -1)}
+                    title="往前移"
+                    className="p-0.5 text-slate-400 hover:text-sky-600 disabled:opacity-30 disabled:cursor-not-allowed transition"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5 -rotate-90" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === draft.tabOrder.length - 1}
+                    onClick={() => handleMoveTabOrder(idx, 1)}
+                    title="往後移"
+                    className="p-0.5 text-slate-400 hover:text-sky-600 disabled:opacity-30 disabled:cursor-not-allowed transition"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5 -rotate-90" />
+                  </button>
+                </div>
+              </div>
             ))}
           </div>
         </div>

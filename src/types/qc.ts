@@ -20,8 +20,8 @@ export type DashboardSortBy =
 
 export type TableSortBy = 'tuNo' | 'supply' | 'status';
 
-export type StartupTab = 'dashboard' | 'table' | 'upload';
-export type ActiveTab = StartupTab | 'roster' | 'qc_stats' | 'logs' | 'settings';
+export type StartupTab = 'dashboard' | 'table' | 'roster' | 'upload';
+export type ActiveTab = StartupTab | 'qc_stats' | 'logs' | 'settings';
 
 export type UserRole = 'admin' | 'qc' | 'guest';
 
@@ -171,6 +171,7 @@ export interface ChangeLogEntry {
 
 export interface AppSettings {
   defaultTab: StartupTab;
+  tabOrder: ActiveTab[];
   dashboardGroupBy: GroupDimension;
   dashboardSort: DashboardSortBy;
   tableGroupBy: TableGroupBy;
