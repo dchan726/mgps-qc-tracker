@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   CHANGE_LOGS_STORAGE_KEY,
   DATA_STORAGE_KEY,
+  HANDOVER_MESSAGES_STORAGE_KEY,
   IMPORT_HISTORY_STORAGE_KEY,
   INSPECTORS_STORAGE_KEY,
   MAX_CHANGE_LOGS,
@@ -17,14 +18,16 @@ import {
 import type {
   ChangeLogAction,
   ChangeLogEntry,
+  HandoverMessage,
   ImportRecord,
   ImportRecordStatus,
   QcStatus,
   TuItem,
   UserRole,
 } from '../types/qc';
+import { sanitizeHandoverMessage, sortHandoverMessages } from '../utils/handover';
 import { sanitizeItem } from '../utils/normalizers';
-import { buildInspectionStamp } from '../utils/permissions';
+import { buildInspectionStamp, canDeleteHandoverMessage } from '../utils/permissions';
 
 const VALID_IMPORT_STATUSES: ImportRecordStatus[] = ['success', 'duplicate', 'empty', 'error'];
 const VALID_LOG_ACTIONS: ChangeLogAction[] = [
@@ -39,6 +42,7 @@ const VALID_LOG_ACTIONS: ChangeLogAction[] = [
   'undo_import',
   'restore_backup',
   'reset_all',
+  'delete_handover',
 ];
 
 const sanitizeImportRecord = (raw: unknown): ImportRecord | null => {
@@ -172,12 +176,34 @@ const loadInitialQuickRemarks = (): string[] => {
   return [];
 };
 
+const loadInitialHandoverMessages = (): HandoverMessage[] => {
+  try {
+    const saved = localStorage.getItem(HANDOVER_MESSAGES_STORAGE_KEY);
+    if (saved) {
+      const parsed: unknown = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        return sortHandoverMessages(
+          parsed
+            .map(sanitizeHandoverMessage)
+            .filter((msg): msg is HandoverMessage => msg !== null),
+        );
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+};
+
 export const useQcData = (role: UserRole | null) => {
   const [data, setData] = useState<TuItem[]>(loadInitialData);
   const [importHistory, setImportHistory] = useState<ImportRecord[]>(loadInitialImportHistory);
   const [changeLogs, setChangeLogs] = useState<ChangeLogEntry[]>(loadInitialChangeLogs);
   const [qcInspectors, setQcInspectors] = useState<string[]>(loadInitialInspectors);
   const [quickRemarks, setQuickRemarks] = useState<string[]>(loadInitialQuickRemarks);
+  const [handoverMessages, setHandoverMessages] = useState<HandoverMessage[]>(
+    loadInitialHandoverMessages,
+  );
   const [isCloudConnected, setIsCloudConnected] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -225,6 +251,14 @@ export const useQcData = (role: UserRole | null) => {
   }, [quickRemarks]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(HANDOVER_MESSAGES_STORAGE_KEY, JSON.stringify(handoverMessages));
+    } catch (err) {
+      console.warn('Could not save handover messages to localStorage:', err);
+    }
+  }, [handoverMessages]);
+
+  useEffect(() => {
     return () => {
       Object.values(remarkTimersRef.current).forEach(clearTimeout);
     };
@@ -268,6 +302,14 @@ export const useQcData = (role: UserRole | null) => {
       },
       onQuickRemarksUpdate: (messages) => {
         setQuickRemarks(messages);
+      },
+      onHandoverMessagesUpdate: (cloudMessages) => {
+        const sanitized = sortHandoverMessages(
+          (cloudMessages || [])
+            .map(sanitizeHandoverMessage)
+            .filter((msg): msg is HandoverMessage => msg !== null),
+        );
+        setHandoverMessages(sanitized);
       },
       onError: (err) => {
         console.warn('Falling back to local storage due to cloud sync issue:', err);
@@ -633,6 +675,114 @@ export const useQcData = (role: UserRole | null) => {
     }
   };
 
+  const addHandoverMessage = async (
+    content: string,
+    actor: string,
+    actorRole: UserRole,
+  ): Promise<boolean> => {
+    if (actorRole !== 'admin' && actorRole !== 'qc') return false;
+    const trimmed = content.trim();
+    if (!trimmed) return false;
+
+    const msg: HandoverMessage = {
+      id: `HND-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      content: trimmed,
+      author: (actor || '').trim() || (actorRole === 'admin' ? 'Admin' : 'QC'),
+      authorRole: actorRole,
+      createdAt: new Date().toISOString(),
+      pinned: false,
+      resolved: false,
+    };
+
+    setHandoverMessages((prev) => sortHandoverMessages([msg, ...prev]));
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.saveHandoverMessage(msg);
+      } catch (err) {
+        console.error('Cloud save handover message failed:', err);
+      }
+    }
+    return true;
+  };
+
+  const toggleHandoverResolved = async (id: string, actor: string) => {
+    const target = handoverMessages.find((m) => m.id === id);
+    if (!target) return;
+
+    const nextResolved = !target.resolved;
+    const nowIso = new Date().toISOString();
+    const resolvedBy = nextResolved ? actor.trim() || 'Admin' : '';
+    const resolvedAt = nextResolved ? nowIso : '';
+
+    setHandoverMessages((prev) =>
+      sortHandoverMessages(
+        prev.map((m) =>
+          m.id === id ? { ...m, resolved: nextResolved, resolvedBy, resolvedAt } : m,
+        ),
+      ),
+    );
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.updateHandoverMessage(id, {
+          resolved: nextResolved,
+          resolvedBy,
+          resolvedAt,
+        });
+      } catch (err) {
+        console.error('Cloud update handover resolved failed:', err);
+      }
+    }
+  };
+
+  const toggleHandoverPinned = async (id: string) => {
+    const target = handoverMessages.find((m) => m.id === id);
+    if (!target) return;
+
+    const nextPinned = !target.pinned;
+    setHandoverMessages((prev) =>
+      sortHandoverMessages(prev.map((m) => (m.id === id ? { ...m, pinned: nextPinned } : m))),
+    );
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.updateHandoverMessage(id, { pinned: nextPinned });
+      } catch (err) {
+        console.error('Cloud update handover pinned failed:', err);
+      }
+    }
+  };
+
+  const deleteHandoverMessage = async (
+    id: string,
+    actor: string,
+    actorRole: UserRole,
+  ): Promise<boolean> => {
+    const target = handoverMessages.find((m) => m.id === id);
+    if (!target) return false;
+    if (!canDeleteHandoverMessage(actorRole, actor, target)) return false;
+
+    setHandoverMessages((prev) => prev.filter((m) => m.id !== id));
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.deleteHandoverMessage(id);
+      } catch (err) {
+        console.error('Cloud delete handover message failed:', err);
+      }
+    }
+
+    const preview =
+      target.content.replace(/\s+/g, ' ').slice(0, 120) +
+      (target.content.length > 120 ? '...' : '');
+    await recordChangeLog({
+      actor: (actor || '').trim() || (actorRole === 'admin' ? 'Admin' : 'QC'),
+      actorRole,
+      action: 'delete_handover',
+      target: `交接訊息（原發布者：${target.author}）`,
+      summary: `刪除交接訊息：「${preview}」`,
+    });
+
+    return true;
+  };
+
   const appendItems = async (freshItems: TuItem[]) => {
     setData((prev) => [...prev, ...freshItems]);
     if (isFirebaseConfigured) {
@@ -673,6 +823,7 @@ export const useQcData = (role: UserRole | null) => {
     changeLogs,
     qcInspectors,
     quickRemarks,
+    handoverMessages,
     isCloudConnected,
     isSyncing,
     recordChangeLog,
@@ -691,6 +842,10 @@ export const useQcData = (role: UserRole | null) => {
     clearImportHistory,
     saveInspectors,
     saveQuickRemarks,
+    addHandoverMessage,
+    toggleHandoverResolved,
+    toggleHandoverPinned,
+    deleteHandoverMessage,
     appendItems,
     replaceAllItems,
     clearAllItems,

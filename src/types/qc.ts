@@ -32,6 +32,7 @@ export interface RolePermissions {
   canViewInspectorName: boolean;
   canViewChangeLogs: boolean;
   canExportCsv: boolean;
+  canUseHandoverBoard: boolean;
   allowedTabs: ActiveTab[];
 }
 
@@ -119,7 +120,20 @@ export type ChangeLogAction =
   | 'pdf_import'
   | 'undo_import'
   | 'restore_backup'
-  | 'reset_all';
+  | 'reset_all'
+  | 'delete_handover';
+
+export interface HandoverMessage {
+  id: string;
+  content: string;
+  author: string;
+  authorRole: 'admin' | 'qc';
+  createdAt: string;
+  pinned?: boolean;
+  resolved?: boolean;
+  resolvedBy?: string;
+  resolvedAt?: string;
+}
 
 export interface ChangeLogEntry {
   id: string;

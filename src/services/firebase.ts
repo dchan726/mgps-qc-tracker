@@ -21,7 +21,14 @@ import {
   type Firestore,
   type Unsubscribe,
 } from 'firebase/firestore';
-import type { ChangeLogEntry, ImportRecord, QcStatus, TuItem, UserRole } from '../types/qc';
+import type {
+  ChangeLogEntry,
+  HandoverMessage,
+  ImportRecord,
+  QcStatus,
+  TuItem,
+  UserRole,
+} from '../types/qc';
 import { resolveRoleFromAuthUser } from '../utils/permissions';
 
 declare global {
@@ -160,6 +167,16 @@ const getChangeLogDoc = (docId: string) => {
   return doc(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'change_logs', docId);
 };
 
+const getHandoverMessagesCollection = () => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return collection(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'handover_messages');
+};
+
+const getHandoverMessageDoc = (docId: string) => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return doc(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'handover_messages', docId);
+};
+
 const getInspectorsDoc = () => {
   if (!dbInstance) throw new Error('Firestore not initialized');
   return doc(dbInstance, 'artifacts', resolvedAppId, 'public', 'data', 'app_config', 'inspectors');
@@ -246,6 +263,7 @@ export interface FirestoreSubscriptionCallbacks {
   onChangeLogsUpdate: (logs: Record<string, unknown>[]) => void;
   onInspectorsUpdate: (names: string[]) => void;
   onQuickRemarksUpdate: (messages: string[]) => void;
+  onHandoverMessagesUpdate: (messages: Record<string, unknown>[]) => void;
   onError?: (error: unknown) => void;
 }
 
@@ -315,6 +333,24 @@ export const subscribeFirestoreData = (
       },
     ),
   );
+
+  if (role === 'admin' || role === 'qc') {
+    unsubs.push(
+      onSnapshot(
+        getHandoverMessagesCollection(),
+        (snapshot) => {
+          const messages: Record<string, unknown>[] = [];
+          snapshot.forEach((docSnap) => {
+            messages.push({ id: docSnap.id, ...docSnap.data() });
+          });
+          callbacks.onHandoverMessagesUpdate(messages);
+        },
+        (error) => {
+          console.error('Firestore Handover Messages Listener Error:', error);
+        },
+      ),
+    );
+  }
 
   if (role === 'admin') {
     unsubs.push(
@@ -433,6 +469,39 @@ export const firebaseOps = {
   addChangeLog: async (entry: ChangeLogEntry): Promise<void> => {
     if (!authInstance?.currentUser || !dbInstance) return;
     await setDoc(getChangeLogDoc(entry.id), entry);
+  },
+
+  saveHandoverMessage: async (msg: HandoverMessage): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance) return;
+    const payload: Record<string, unknown> = {
+      id: msg.id,
+      content: msg.content,
+      author: msg.author,
+      authorRole: msg.authorRole,
+      createdAt: msg.createdAt,
+      pinned: Boolean(msg.pinned),
+      resolved: Boolean(msg.resolved),
+      resolvedBy: msg.resolvedBy || '',
+      resolvedAt: msg.resolvedAt || '',
+    };
+    await setDoc(getHandoverMessageDoc(msg.id), payload, { merge: true });
+  },
+
+  updateHandoverMessage: async (
+    id: string,
+    fields: Partial<HandoverMessage>,
+  ): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance) return;
+    const payload: Record<string, unknown> = {};
+    Object.entries(fields).forEach(([k, v]) => {
+      if (v !== undefined) payload[k] = v;
+    });
+    await updateDoc(getHandoverMessageDoc(id), payload);
+  },
+
+  deleteHandoverMessage: async (id: string): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance) return;
+    await deleteDoc(getHandoverMessageDoc(id));
   },
 
   clearChangeLogs: async (entries: ChangeLogEntry[]): Promise<void> => {

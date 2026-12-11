@@ -18,12 +18,14 @@ export const CHANGE_LOGS_STORAGE_KEY = 'mgps_qc_change_logs_v1';
 export const SETTINGS_STORAGE_KEY = 'mgps_qc_settings_v1';
 export const INSPECTORS_STORAGE_KEY = 'mgps_qc_inspectors_v1';
 export const QUICK_REMARKS_STORAGE_KEY = 'mgps_qc_quick_remarks_v1';
+export const HANDOVER_MESSAGES_STORAGE_KEY = 'mgps_qc_handover_messages_v1';
 export const ACTIVE_INSPECTOR_STORAGE_KEY = 'mgps_qc_active_inspector_v1';
 export const LOCAL_ROLE_STORAGE_KEY = 'mgps_qc_local_role_v1';
 export const SESSION_ACTIVE_STORAGE_KEY = 'mgps_qc_session_active_v1';
 export const MAX_BACKUPS = 10;
 export const MAX_IMPORT_HISTORY = 50;
 export const MAX_CHANGE_LOGS = 500;
+export const MAX_HANDOVER_MESSAGES = 200;
 export const DEFAULT_GROUP_LIMIT = 50;
 
 export interface GasConfigEntry {

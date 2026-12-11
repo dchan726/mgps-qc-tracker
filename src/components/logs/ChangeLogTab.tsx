@@ -22,6 +22,7 @@ const ACTION_CONFIG: Record<ChangeLogAction, { label: string; badge: string }> =
   undo_import: { label: '撤銷匯入', badge: 'bg-amber-100 text-amber-800 border-amber-200' },
   restore_backup: { label: '還原備份', badge: 'bg-purple-100 text-purple-800 border-purple-200' },
   reset_all: { label: '清空資料庫', badge: 'bg-rose-100 text-rose-800 border-rose-300' },
+  delete_handover: { label: '刪除交接訊息', badge: 'bg-rose-100 text-rose-800 border-rose-200' },
 };
 
 const ACTION_KEYS = Object.keys(ACTION_CONFIG) as ChangeLogAction[];

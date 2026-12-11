@@ -38,6 +38,10 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    match /artifacts/{appId}/public/data/handover_messages/{msgId} {
+      allow read, write: if isAdmin() || isQc();
+    }
+
     match /artifacts/{appId}/public/data/app_config/{docId} {
       allow read: if isSignedIn();
       allow write: if isAdmin();

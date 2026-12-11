@@ -1,4 +1,4 @@
-import type { RolePermissions, UserRole } from '../types/qc';
+import type { HandoverMessage, RolePermissions, UserRole } from '../types/qc';
 
 export const getRolePermissions = (role: UserRole): RolePermissions => ({
   canInspect: role === 'admin' || role === 'qc',
@@ -7,11 +7,28 @@ export const getRolePermissions = (role: UserRole): RolePermissions => ({
   canViewInspectorName: role === 'admin' || role === 'qc',
   canViewChangeLogs: role === 'admin',
   canExportCsv: role === 'admin' || role === 'qc',
+  canUseHandoverBoard: role === 'admin' || role === 'qc',
   allowedTabs:
     role === 'admin'
       ? ['dashboard', 'table', 'upload', 'qc_stats', 'logs', 'settings']
       : ['dashboard', 'table'],
 });
+
+export const canDeleteHandoverMessage = (
+  role: UserRole | null,
+  actorName: string,
+  message: Pick<HandoverMessage, 'author' | 'authorRole'>,
+): boolean => {
+  if (role === 'admin') return true;
+  if (role === 'qc') {
+    const normalizedActor = String(actorName || '').trim();
+    const normalizedAuthor = String(message.author || '').trim();
+    return Boolean(
+      normalizedActor && message.authorRole === 'qc' && normalizedAuthor === normalizedActor,
+    );
+  }
+  return false;
+};
 
 export interface AuthUserLike {
   isAnonymous?: boolean;

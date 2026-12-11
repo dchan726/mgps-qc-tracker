@@ -1,13 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, SearchX, X } from 'lucide-react';
+import { ClipboardPlus, Search, SearchX, X } from 'lucide-react';
 import {
   DEFAULT_GROUP_LIMIT,
   GROUP_DIMENSION_OPTIONS,
   TABLE_SORT_OPTIONS,
 } from '../../config/constants';
-import type { QcStatus, TableGroupBy, TableSortBy, TuItem } from '../../types/qc';
+import type {
+  HandoverMessage,
+  QcStatus,
+  TableGroupBy,
+  TableSortBy,
+  TuItem,
+  UserRole,
+} from '../../types/qc';
+import {
+  appendHandoverDraft,
+  formatBatchTuHandoverSnippets,
+  formatTuHandoverSnippet,
+} from '../../utils/handover';
 import { MultiFilterBar, type MultiFilterBarProps } from '../MultiFilterBar';
 import { GroupTable } from './GroupTable';
+import { HandoverBoard } from './HandoverBoard';
 
 interface TableTabProps {
   searchQuery: string;
@@ -18,10 +31,19 @@ interface TableTabProps {
   onSortByChange: (s: TableSortBy) => void;
   defaultCollapsed: boolean;
   settingsVersion: number;
+  role: UserRole;
+  actorName: string;
   canInspect: boolean;
   canManageData: boolean;
   canViewInspectorName: boolean;
+  canUseHandoverBoard: boolean;
   quickRemarks: string[];
+  handoverMessages: HandoverMessage[];
+  onAddHandoverMessage: (content: string) => Promise<boolean>;
+  onToggleHandoverResolved: (id: string) => Promise<void>;
+  onToggleHandoverPinned: (id: string) => Promise<void>;
+  onDeleteHandoverMessage: (id: string) => Promise<boolean>;
+  onNotifyHandoverCopy: (msg: string) => void;
   filterBarProps: MultiFilterBarProps;
   filteredCount: number;
   groupedData: Record<string, TuItem[]>;
@@ -48,10 +70,19 @@ export function TableTab({
   onSortByChange,
   defaultCollapsed,
   settingsVersion,
+  role,
+  actorName,
   canInspect,
   canManageData,
   canViewInspectorName,
+  canUseHandoverBoard,
   quickRemarks,
+  handoverMessages,
+  onAddHandoverMessage,
+  onToggleHandoverResolved,
+  onToggleHandoverPinned,
+  onDeleteHandoverMessage,
+  onNotifyHandoverCopy,
   filterBarProps,
   filteredCount,
   groupedData,
@@ -70,7 +101,11 @@ export function TableTab({
 }: TableTabProps) {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [groupLimits, setGroupLimits] = useState<Record<string, number>>({});
+  const [handoverDraft, setHandoverDraft] = useState('');
+  const [isHandoverExpanded, setIsHandoverExpanded] = useState(true);
   const selectAllRef = useRef<HTMLInputElement | null>(null);
+  const handoverBoardRef = useRef<HTMLDivElement | null>(null);
+  const handoverTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     setCollapsedGroups({});
@@ -96,8 +131,49 @@ export function TableTab({
   const isGroupCollapsed = (groupTitle: string): boolean =>
     groupTitle in collapsedGroups ? collapsedGroups[groupTitle] : defaultCollapsed;
 
+  const handleCopySingleToHandover = (item: TuItem) => {
+    const snippet = formatTuHandoverSnippet(item);
+    if (!snippet) return;
+    setHandoverDraft((prev) => appendHandoverDraft(prev, snippet));
+    setIsHandoverExpanded(true);
+    onNotifyHandoverCopy(`已將 ${item.tuNo} 帶入交接訊息版`);
+  };
+
+  const handleCopyBatchToHandover = () => {
+    const selectedItems = allFilteredItems.filter((item) => selectedIdSet.has(item.id));
+    if (selectedItems.length === 0) return;
+    const snippet = formatBatchTuHandoverSnippets(selectedItems);
+    if (!snippet) return;
+    setHandoverDraft((prev) => appendHandoverDraft(prev, snippet));
+    setIsHandoverExpanded(true);
+    onNotifyHandoverCopy(`已將 ${selectedItems.length} 個點位帶入交接訊息版`);
+    requestAnimationFrame(() => {
+      handoverBoardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      handoverTextareaRef.current?.focus();
+    });
+  };
+
   return (
     <div className="space-y-4">
+      {/* QC Handover Message Board (Admin & QC only) */}
+      {canUseHandoverBoard && (
+        <HandoverBoard
+          boardRef={handoverBoardRef}
+          textareaRef={handoverTextareaRef}
+          role={role}
+          actorName={actorName}
+          messages={handoverMessages}
+          draft={handoverDraft}
+          onDraftChange={setHandoverDraft}
+          isExpanded={isHandoverExpanded}
+          onToggleExpanded={() => setIsHandoverExpanded((prev) => !prev)}
+          onAddMessage={onAddHandoverMessage}
+          onToggleResolved={onToggleHandoverResolved}
+          onTogglePinned={onToggleHandoverPinned}
+          onDeleteMessage={onDeleteHandoverMessage}
+        />
+      )}
+
       {/* Search, Filter & Multi-Select Toolbar */}
       <div className="bg-white p-4 rounded-xl shadow-xs border border-slate-200 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -242,6 +318,16 @@ export function TableTab({
               >
                 設為「有缺失」
               </button>
+              {canUseHandoverBoard && (
+                <button
+                  type="button"
+                  onClick={handleCopyBatchToHandover}
+                  className="bg-sky-600 hover:bg-sky-500 px-3 py-1 rounded-lg font-medium transition flex items-center space-x-1"
+                >
+                  <ClipboardPlus className="w-3.5 h-3.5" />
+                  <span>帶入交接訊息版</span>
+                </button>
+              )}
               {canManageData && (
                 <button
                   onClick={onOpenBatchAudit}
@@ -284,6 +370,7 @@ export function TableTab({
               canInspect={canInspect}
               canManageData={canManageData}
               canViewInspectorName={canViewInspectorName}
+              canUseHandoverBoard={canUseHandoverBoard}
               quickRemarks={quickRemarks}
               onToggleCollapse={() =>
                 setCollapsedGroups((prev) => ({
@@ -306,6 +393,7 @@ export function TableTab({
               onRemarkChange={onRemarkChange}
               onRemarkBlur={onRemarkBlur}
               onApplyQuickRemark={onApplyQuickRemark}
+              onCopyToHandover={handleCopySingleToHandover}
               onEditItem={onEditItem}
               onDeleteItem={onDeleteItem}
             />

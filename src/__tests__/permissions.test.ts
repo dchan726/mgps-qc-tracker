@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildInspectionStamp,
+  canDeleteHandoverMessage,
   getRolePermissions,
   resolveRoleFromAuthUser,
 } from '../utils/permissions';
@@ -14,6 +15,7 @@ describe('permissions', () => {
       canViewInspectorName: true,
       canViewChangeLogs: true,
       canExportCsv: true,
+      canUseHandoverBoard: true,
       allowedTabs: ['dashboard', 'table', 'upload', 'qc_stats', 'logs', 'settings'],
     });
   });
@@ -26,6 +28,7 @@ describe('permissions', () => {
       canViewInspectorName: true,
       canViewChangeLogs: false,
       canExportCsv: true,
+      canUseHandoverBoard: true,
       allowedTabs: ['dashboard', 'table'],
     });
   });
@@ -38,6 +41,7 @@ describe('permissions', () => {
       canViewInspectorName: false,
       canViewChangeLogs: false,
       canExportCsv: false,
+      canUseHandoverBoard: false,
       allowedTabs: ['dashboard', 'table'],
     });
   });
@@ -76,5 +80,19 @@ describe('permissions', () => {
       inspectedBy: '陳大文',
       inspectedAt: fixedIso,
     });
+  });
+
+  it('allows admin to delete any handover message and qc to delete only own messages', () => {
+    const qcMsg = { author: '小明', authorRole: 'qc' as const };
+    const otherQcMsg = { author: '小華', authorRole: 'qc' as const };
+    const adminMsg = { author: 'Admin', authorRole: 'admin' as const };
+
+    expect(canDeleteHandoverMessage('admin', 'Admin', qcMsg)).toBe(true);
+    expect(canDeleteHandoverMessage('admin', 'Admin', adminMsg)).toBe(true);
+    expect(canDeleteHandoverMessage('qc', '小明', qcMsg)).toBe(true);
+    expect(canDeleteHandoverMessage('qc', '小明', otherQcMsg)).toBe(false);
+    expect(canDeleteHandoverMessage('qc', '小明', adminMsg)).toBe(false);
+    expect(canDeleteHandoverMessage('qc', '', qcMsg)).toBe(false);
+    expect(canDeleteHandoverMessage('guest', '', qcMsg)).toBe(false);
   });
 });

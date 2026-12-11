@@ -98,6 +98,7 @@ export function App() {
     changeLogs,
     qcInspectors,
     quickRemarks,
+    handoverMessages,
     isCloudConnected,
     isSyncing,
     recordChangeLog,
@@ -116,6 +117,10 @@ export function App() {
     clearImportHistory,
     saveInspectors,
     saveQuickRemarks,
+    addHandoverMessage,
+    toggleHandoverResolved,
+    toggleHandoverPinned,
+    deleteHandoverMessage,
     appendItems,
     replaceAllItems,
     clearAllItems,
@@ -785,6 +790,20 @@ export function App() {
     flushRemark(id, nextRemark, actorName, role);
   };
 
+  const handleAddHandoverMessage = async (content: string): Promise<boolean> => {
+    if (!role) return false;
+    const ok = await addHandoverMessage(content, actorName, role);
+    if (ok) showToast('已發佈交接訊息', 'success');
+    return ok;
+  };
+
+  const handleDeleteHandoverMessage = async (id: string): Promise<boolean> => {
+    if (!role) return false;
+    const ok = await deleteHandoverMessage(id, actorName, role);
+    if (ok) showToast('已刪除交接訊息（已記入更改紀錄）', 'info');
+    return ok;
+  };
+
   const handleLogout = async () => {
     setShowInspectorPicker(false);
     setSelectedIds([]);
@@ -865,10 +884,19 @@ export function App() {
             onSortByChange={setSortBy}
             defaultCollapsed={settings.defaultCollapsed}
             settingsVersion={settingsVersion}
+            role={role}
+            actorName={actorName}
             canInspect={permissions.canInspect}
             canManageData={permissions.canManageData}
             canViewInspectorName={permissions.canViewInspectorName}
+            canUseHandoverBoard={permissions.canUseHandoverBoard}
             quickRemarks={quickRemarks}
+            handoverMessages={handoverMessages}
+            onAddHandoverMessage={handleAddHandoverMessage}
+            onToggleHandoverResolved={(id) => toggleHandoverResolved(id, actorName)}
+            onToggleHandoverPinned={(id) => toggleHandoverPinned(id)}
+            onDeleteHandoverMessage={handleDeleteHandoverMessage}
+            onNotifyHandoverCopy={(msg) => showToast(msg, 'info')}
             filterBarProps={tableFilterBarProps}
             filteredCount={tableFilteredData.length}
             groupedData={groupedData}

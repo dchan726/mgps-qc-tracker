@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Edit3, MessageSquarePlus, Trash2, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  ClipboardPlus,
+  Edit3,
+  MessageSquarePlus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   DEFAULT_GROUP_LIMIT,
   SCHEDULE_STATUS_MAP,
@@ -23,6 +31,7 @@ interface GroupTableProps {
   canInspect: boolean;
   canManageData: boolean;
   canViewInspectorName: boolean;
+  canUseHandoverBoard: boolean;
   quickRemarks: string[];
   onToggleCollapse: () => void;
   onSelectAllInGroup: (items: TuItem[], checked: boolean) => void;
@@ -33,6 +42,7 @@ interface GroupTableProps {
   onRemarkChange: (id: string, remark: string) => void;
   onRemarkBlur: (id: string, remark: string) => void;
   onApplyQuickRemark: (id: string, nextRemark: string) => void;
+  onCopyToHandover: (item: TuItem) => void;
   onEditItem: (item: TuItem) => void;
   onDeleteItem: (id: string) => void;
 }
@@ -60,6 +70,7 @@ export function GroupTable({
   canInspect,
   canManageData,
   canViewInspectorName,
+  canUseHandoverBoard,
   quickRemarks,
   onToggleCollapse,
   onSelectAllInGroup,
@@ -70,6 +81,7 @@ export function GroupTable({
   onRemarkChange,
   onRemarkBlur,
   onApplyQuickRemark,
+  onCopyToHandover,
   onEditItem,
   onDeleteItem,
 }: GroupTableProps) {
@@ -297,6 +309,16 @@ export function GroupTable({
                               title="插入快捷備註"
                             >
                               <MessageSquarePlus className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {canUseHandoverBoard && (
+                            <button
+                              type="button"
+                              onClick={() => onCopyToHandover(item)}
+                              className="p-1 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded transition shrink-0"
+                              title="複製 TU 編號及備註至交接訊息版"
+                            >
+                              <ClipboardPlus className="w-3.5 h-3.5" />
                             </button>
                           )}
                           {openQuickRemarkId === item.id && quickRemarks.length > 0 && (
