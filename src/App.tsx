@@ -50,6 +50,7 @@ import type {
   TableSortBy,
   ToastNotification,
   TuItem,
+  UserRole,
 } from './types/qc';
 import {
   computeGroupingAnalysis,
@@ -175,6 +176,34 @@ export function App() {
   const [backupNote, setBackupNote] = useState('');
   const [pendingRestore, setPendingRestore] = useState<PendingRestore | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
+
+  const applySettingsToView = useCallback((next: AppSettings) => {
+    setDashboardGroupBy(next.dashboardGroupBy);
+    setDashboardSort(next.dashboardSort);
+    setGroupBy(next.tableGroupBy);
+    setSortBy(next.tableSortBy);
+    setDashboardFilters(cloneMultiFilters(next.dashboardDefaultFilters));
+    setTableFilters(cloneMultiFilters(next.tableDefaultFilters));
+    setSearchQuery('');
+    setSettingsVersion((v) => v + 1);
+  }, []);
+
+  // Re-apply saved default settings & filters whenever a user logs in (null -> role)
+  const prevRoleRef = useRef<UserRole | null>(role);
+  useEffect(() => {
+    const prevRole = prevRoleRef.current;
+    prevRoleRef.current = role;
+
+    if (!prevRole && role) {
+      const latestSettings = loadAppSettings();
+      setSettings(latestSettings);
+      applySettingsToView(latestSettings);
+      const allowedTabs = getRolePermissions(role).allowedTabs;
+      setActiveTab(
+        allowedTabs.includes(latestSettings.defaultTab) ? latestSettings.defaultTab : 'dashboard',
+      );
+    }
+  }, [role, applySettingsToView]);
 
   // Guard activeTab so unauthorized roles never stay on restricted tabs
   useEffect(() => {
@@ -660,17 +689,6 @@ export function App() {
     } finally {
       setIsRestoring(false);
     }
-  };
-
-  const applySettingsToView = (next: AppSettings) => {
-    setDashboardGroupBy(next.dashboardGroupBy);
-    setDashboardSort(next.dashboardSort);
-    setGroupBy(next.tableGroupBy);
-    setSortBy(next.tableSortBy);
-    setDashboardFilters(cloneMultiFilters(next.dashboardDefaultFilters));
-    setTableFilters(cloneMultiFilters(next.tableDefaultFilters));
-    setSearchQuery('');
-    setSettingsVersion((v) => v + 1);
   };
 
   const handleSaveSettings = (next: AppSettings) => {
