@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
   base: './',
+  envPrefix: ['VITE_', 'FIREBASE_'],
   plugins: [react(), tailwindcss()],
   test: {
     environment: 'node',

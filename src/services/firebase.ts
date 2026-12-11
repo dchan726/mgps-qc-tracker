@@ -29,24 +29,68 @@ declare global {
     __firebase_config?: string;
     __app_id?: string;
   }
+  interface ImportMetaEnv {
+    readonly VITE_FIREBASE_API_KEY?: string;
+    readonly VITE_FIREBASE_AUTH_DOMAIN?: string;
+    readonly VITE_FIREBASE_PROJECT_ID?: string;
+    readonly VITE_FIREBASE_STORAGE_BUCKET?: string;
+    readonly VITE_FIREBASE_MESSAGING_SENDER_ID?: string;
+    readonly VITE_FIREBASE_APP_ID?: string;
+    readonly VITE_APP_ID?: string;
+    readonly VITE_ADMIN_EMAIL?: string;
+    readonly VITE_QC_EMAIL?: string;
+    readonly FIREBASE_API_KEY?: string;
+    readonly FIREBASE_AUTH_DOMAIN?: string;
+    readonly FIREBASE_PROJECT_ID?: string;
+    readonly FIREBASE_STORAGE_BUCKET?: string;
+    readonly FIREBASE_MESSAGING_SENDER_ID?: string;
+    readonly FIREBASE_APP_ID?: string;
+  }
 }
+
+const pickEnv = (...values: Array<string | undefined>): string => {
+  for (const val of values) {
+    if (typeof val === 'string' && val.trim()) {
+      return val.trim();
+    }
+  }
+  return '';
+};
 
 const getFirebaseConfig = (): {
   config: FirebaseOptions | null;
   appId: string;
 } => {
-  const envApiKey = import.meta.env.VITE_FIREBASE_API_KEY;
+  const envApiKey = pickEnv(
+    import.meta.env.VITE_FIREBASE_API_KEY,
+    import.meta.env.FIREBASE_API_KEY,
+  );
   if (envApiKey) {
-    const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID || '';
+    const projectId = pickEnv(
+      import.meta.env.VITE_FIREBASE_PROJECT_ID,
+      import.meta.env.FIREBASE_PROJECT_ID,
+    );
     const config: FirebaseOptions = {
       apiKey: envApiKey,
-      authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-      projectId,
-      storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-      messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-      appId: import.meta.env.VITE_FIREBASE_APP_ID,
+      authDomain:
+        pickEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN, import.meta.env.FIREBASE_AUTH_DOMAIN) ||
+        undefined,
+      projectId: projectId || undefined,
+      storageBucket:
+        pickEnv(
+          import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+          import.meta.env.FIREBASE_STORAGE_BUCKET,
+        ) || undefined,
+      messagingSenderId:
+        pickEnv(
+          import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+          import.meta.env.FIREBASE_MESSAGING_SENDER_ID,
+        ) || undefined,
+      appId:
+        pickEnv(import.meta.env.VITE_FIREBASE_APP_ID, import.meta.env.FIREBASE_APP_ID) ||
+        undefined,
     };
-    const appId = import.meta.env.VITE_APP_ID || projectId || 'mgps-qc-tracker-app';
+    const appId = pickEnv(import.meta.env.VITE_APP_ID) || projectId || 'mgps-qc-tracker-app';
     return { config, appId };
   }
 
@@ -63,8 +107,8 @@ const getFirebaseConfig = (): {
   return { config: null, appId: 'mgps-qc-tracker-app' };
 };
 
-const ADMIN_EMAIL = import.meta.env.VITE_ADMIN_EMAIL || 'admin@mgps.local';
-const QC_EMAIL = import.meta.env.VITE_QC_EMAIL || 'qc@mgps.local';
+const ADMIN_EMAIL = pickEnv(import.meta.env.VITE_ADMIN_EMAIL) || 'admin@mgps.local';
+const QC_EMAIL = pickEnv(import.meta.env.VITE_QC_EMAIL) || 'qc@mgps.local';
 
 let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
