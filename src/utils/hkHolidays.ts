@@ -4,69 +4,6 @@ export const HK_HOLIDAYS_SOURCE_URL = 'https://www.1823.gov.hk/common/ical/tc.js
 const HK_HOLIDAYS_PROXY_URL = '/api/hk-holidays';
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
-/**
- * Built-in offline fallback of official Hong Kong General Holidays (2025–2027).
- * Runtime lookups merge any newer holidays fetched automatically from 1823.gov.hk.
- */
-export const FALLBACK_HK_PUBLIC_HOLIDAYS: Record<string, string> = {
-  // 2025
-  '2025-01-01': '一月一日',
-  '2025-01-29': '農曆年初一',
-  '2025-01-30': '農曆年初二',
-  '2025-01-31': '農曆年初三',
-  '2025-04-04': '清明節',
-  '2025-04-18': '耶穌受難節',
-  '2025-04-19': '耶穌受難節翌日',
-  '2025-04-21': '復活節星期一',
-  '2025-05-01': '勞動節',
-  '2025-05-05': '佛誕',
-  '2025-05-31': '端午節',
-  '2025-07-01': '香港特別行政區成立紀念日',
-  '2025-10-01': '國慶日',
-  '2025-10-07': '中秋節翌日',
-  '2025-10-29': '重陽節',
-  '2025-12-25': '聖誕節',
-  '2025-12-26': '聖誕節後第一個周日',
-
-  // 2026
-  '2026-01-01': '一月一日',
-  '2026-02-17': '農曆年初一',
-  '2026-02-18': '農曆年初二',
-  '2026-02-19': '農曆年初三',
-  '2026-04-03': '耶穌受難節',
-  '2026-04-04': '耶穌受難節翌日',
-  '2026-04-06': '清明節翌日',
-  '2026-04-07': '復活節星期一翌日',
-  '2026-05-01': '勞動節',
-  '2026-05-25': '佛誕翌日',
-  '2026-06-19': '端午節',
-  '2026-07-01': '香港特別行政區成立紀念日',
-  '2026-09-26': '中秋節翌日',
-  '2026-10-01': '國慶日',
-  '2026-10-19': '重陽節翌日',
-  '2026-12-25': '聖誕節',
-  '2026-12-26': '聖誕節後第一個周日',
-
-  // 2027
-  '2027-01-01': '一月一日',
-  '2027-02-06': '農曆年初一',
-  '2027-02-08': '農曆年初三',
-  '2027-02-09': '農曆年初四',
-  '2027-03-26': '耶穌受難節',
-  '2027-03-27': '耶穌受難節翌日',
-  '2027-03-29': '復活節星期一',
-  '2027-04-05': '清明節',
-  '2027-05-01': '勞動節',
-  '2027-05-13': '佛誕',
-  '2027-06-09': '端午節',
-  '2027-07-01': '香港特別行政區成立紀念日',
-  '2027-09-16': '中秋節翌日',
-  '2027-10-01': '國慶日',
-  '2027-10-08': '重陽節',
-  '2027-12-25': '聖誕節',
-  '2027-12-27': '聖誕節後第一個周日',
-};
-
 interface CachedHolidayStore {
   updatedAt: string;
   holidays: Record<string, string>;
@@ -134,7 +71,9 @@ export const parse1823HolidayJson = (raw: unknown): Record<string, string> => {
       const summary = String(e.summary || '').trim();
       if (!summary) continue;
 
-      const rawStart = Array.isArray(e.dtstart) ? String(e.dtstart[0] || '') : String(e.dtstart || '');
+      const rawStart = Array.isArray(e.dtstart)
+        ? String(e.dtstart[0] || '')
+        : String(e.dtstart || '');
       const rawEnd = Array.isArray(e.dtend) ? String(e.dtend[0] || '') : String(e.dtend || '');
       const startIso = formatCompactDate(rawStart);
       if (!startIso) continue;
@@ -157,7 +96,7 @@ export const parse1823HolidayJson = (raw: unknown): Record<string, string> => {
   return map;
 };
 
-let activeHolidays: Record<string, string> = { ...FALLBACK_HK_PUBLIC_HOLIDAYS };
+let activeHolidays: Record<string, string> = {};
 let cachedUpdatedAt: string | null = null;
 
 const hydrateFromLocalStorage = () => {
@@ -167,7 +106,7 @@ const hydrateFromLocalStorage = () => {
     if (!saved) return;
     const parsed = JSON.parse(saved) as CachedHolidayStore;
     if (parsed && parsed.holidays && typeof parsed.holidays === 'object') {
-      activeHolidays = { ...FALLBACK_HK_PUBLIC_HOLIDAYS, ...parsed.holidays };
+      activeHolidays = { ...parsed.holidays };
       cachedUpdatedAt = typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null;
     }
   } catch {
@@ -176,6 +115,14 @@ const hydrateFromLocalStorage = () => {
 };
 
 hydrateFromLocalStorage();
+
+export const setHkPublicHolidays = (
+  holidays: Record<string, string>,
+  updatedAt: string | null = null,
+): void => {
+  activeHolidays = { ...holidays };
+  cachedUpdatedAt = updatedAt;
+};
 
 export const getHkHolidaysMap = (): Record<string, string> => activeHolidays;
 
@@ -206,10 +153,10 @@ export interface SyncHkHolidaysResult {
 
 /**
  * Fetches latest Hong Kong Public Holidays from 1823.gov.hk (via same-origin /api/hk-holidays proxy,
- * with direct URL fallback), merges into runtime map, and caches in localStorage for 7 days.
+ * with direct URL fallback) and caches in localStorage for 7 days.
  */
 export const syncHkPublicHolidays = async (force = false): Promise<SyncHkHolidaysResult> => {
-  if (!force && cachedUpdatedAt) {
+  if (!force && cachedUpdatedAt && Object.keys(activeHolidays).length > 0) {
     const age = Date.now() - new Date(cachedUpdatedAt).getTime();
     if (!Number.isNaN(age) && age < CACHE_TTL_MS) {
       const meta = getHkHolidayCacheMeta();
@@ -236,7 +183,7 @@ export const syncHkPublicHolidays = async (force = false): Promise<SyncHkHoliday
       }
 
       const nowIso = new Date().toISOString();
-      activeHolidays = { ...FALLBACK_HK_PUBLIC_HOLIDAYS, ...parsed };
+      activeHolidays = parsed;
       cachedUpdatedAt = nowIso;
 
       if (typeof localStorage !== 'undefined') {
@@ -265,7 +212,7 @@ export const getHkPublicHolidayName = (dateStr: string): string | null =>
 export const isHkPublicHoliday = (dateStr: string): boolean => dateStr in activeHolidays;
 
 /**
- * Returns true if the date is a Hong Kong "Red Day" (紅日): Sunday or official HK Public Holiday.
+ * Returns true if the date is a Hong Kong "Red Day" (紅日): Sunday or synced HK Public Holiday.
  */
 export const isHkRedDay = (dateStr: string): boolean => {
   if (isHkPublicHoliday(dateStr)) return true;

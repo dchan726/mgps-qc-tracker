@@ -220,7 +220,7 @@ export function RosterTab({
           res.years.length > 0 ? `${res.years[0]}–${res.years[res.years.length - 1]}` : '';
         onNotify(`已從 1823.gov.hk 更新香港公眾假期（${range}，共 ${res.count} 天）`, 'success');
       } else {
-        onNotify(`更新香港假期失敗，目前沿用內建資料（${res.error || '網路錯誤'}）`, 'error');
+        onNotify(`從 1823.gov.hk 更新香港假期失敗（${res.error || '網路錯誤'}）`, 'error');
       }
     } finally {
       setIsSyncingHolidays(false);
@@ -777,19 +777,18 @@ export function RosterTab({
               type="button"
               onClick={() => void handleManualSyncHolidays()}
               disabled={isSyncingHolidays}
-              title={`從 1823.gov.hk 更新香港公眾假期（目前涵蓋 ${
-                holidayMeta.years.length > 0
-                  ? `${holidayMeta.years[0]}–${holidayMeta.years[holidayMeta.years.length - 1]}`
-                  : '內建'
-              }，共 ${holidayMeta.count} 天）`}
+              title={
+                holidayMeta.count > 0
+                  ? `從 1823.gov.hk 更新香港公眾假期（已載入 ${holidayMeta.years[0]}–${holidayMeta.years[holidayMeta.years.length - 1]}，共 ${holidayMeta.count} 天）`
+                  : '點擊從 1823.gov.hk 載入香港公眾假期'
+              }
               className="flex items-center space-x-1 px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-semibold transition disabled:opacity-50"
             >
               <RefreshCw className={`w-3 h-3 ${isSyncingHolidays ? 'animate-spin' : ''}`} />
               <span>
-                香港假期
                 {holidayMeta.years.length > 0
-                  ? ` ${holidayMeta.years[0]}–${holidayMeta.years[holidayMeta.years.length - 1]}`
-                  : ''}
+                  ? `香港假期 ${holidayMeta.years[0]}–${holidayMeta.years[holidayMeta.years.length - 1]}`
+                  : '同步香港假期'}
               </span>
             </button>
 
@@ -1095,7 +1094,7 @@ export function RosterTab({
 
               <label
                 className="flex items-center space-x-1.5 cursor-pointer select-none bg-rose-50/70 px-3 py-1.5 rounded-lg border border-rose-200 font-semibold text-rose-800"
-                title="自動略過星期日及香港公眾假期（2025–2027）"
+                title="自動略過星期日及 1823.gov.hk 香港公眾假期"
               >
                 <input
                   type="checkbox"

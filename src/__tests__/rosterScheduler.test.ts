@@ -3,6 +3,7 @@ import {
   getHkPublicHolidayName,
   isHkRedDay,
   parse1823HolidayJson,
+  setHkPublicHolidays,
 } from '../utils/hkHolidays';
 import {
   computeHistoricalWorkDaysMap,
@@ -198,14 +199,36 @@ describe('rosterScheduler', () => {
     expect(text).toContain('統計：小明 1 天 / 小華 1 天');
   });
 
-  it('recognizes official Hong Kong public holidays and Sundays as red days', () => {
+  it('recognizes synced 1823.gov.hk public holidays and Sundays as red days', () => {
+    setHkPublicHolidays(
+      parse1823HolidayJson({
+        vcalendar: [
+          {
+            vevent: [
+              {
+                dtstart: ['20260406', { value: 'DATE' }],
+                dtend: ['20260407', { value: 'DATE' }],
+                summary: '清明節翌日',
+              },
+              {
+                dtstart: ['20261225', { value: 'DATE' }],
+                dtend: ['20261226', { value: 'DATE' }],
+                summary: '聖誕節',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
     expect(getHkPublicHolidayName('2026-04-06')).toBe('清明節翌日');
     expect(getHkPublicHolidayName('2026-12-25')).toBe('聖誕節');
-    expect(getHkPublicHolidayName('2027-02-09')).toBe('農曆年初四');
-    expect(isHkRedDay('2026-12-25')).toBe(true); // Christmas (Friday)
+    expect(getHkPublicHolidayName('2026-12-14')).toBeNull();
+    expect(isHkRedDay('2026-12-25')).toBe(true); // Synced Christmas (Friday)
     expect(isHkRedDay('2026-12-13')).toBe(true); // Normal Sunday
     expect(isHkRedDay('2026-12-12')).toBe(false); // Normal Saturday (not a red day)
     expect(isHkRedDay('2026-12-14')).toBe(false); // Normal Monday
+    setHkPublicHolidays({});
   });
 
   it('splits days strictly equally when ignoreAvailabilityCount is true vs proportionally when false', () => {
