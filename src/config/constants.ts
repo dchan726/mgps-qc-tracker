@@ -22,6 +22,7 @@ export const QUICK_REMARKS_STORAGE_KEY = 'mgps_qc_quick_remarks_v1';
 export const HANDOVER_MESSAGES_STORAGE_KEY = 'mgps_qc_handover_messages_v1';
 export const QC_SCHEDULES_STORAGE_KEY = 'mgps_qc_schedules_v1';
 export const ROSTER_PREFS_STORAGE_KEY = 'mgps_qc_roster_prefs_v1';
+export const HK_HOLIDAYS_STORAGE_KEY = 'mgps_qc_hk_holidays_v1';
 export const ACTIVE_INSPECTOR_STORAGE_KEY = 'mgps_qc_active_inspector_v1';
 export const LOCAL_ROLE_STORAGE_KEY = 'mgps_qc_local_role_v1';
 export const SESSION_ACTIVE_STORAGE_KEY = 'mgps_qc_session_active_v1';

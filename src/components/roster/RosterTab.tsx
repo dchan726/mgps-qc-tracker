@@ -5,9 +5,11 @@ import {
   CalendarDays,
   Copy,
   Download,
+  List,
   Lock,
   LockOpen,
   MessageSquare,
+  RefreshCw,
   RotateCcw,
   Save,
   Sparkles,
@@ -24,7 +26,12 @@ import type {
   TuItem,
 } from '../../types/qc';
 import { exportScheduleToCsv } from '../../utils/exporters';
-import { getHkPublicHolidayName, isHkRedDay } from '../../utils/hkHolidays';
+import {
+  getHkHolidayCacheMeta,
+  getHkPublicHolidayName,
+  isHkRedDay,
+  syncHkPublicHolidays,
+} from '../../utils/hkHolidays';
 import {
   computeFairnessSummary,
   computeHistoricalWorkDaysMap,
@@ -35,6 +42,7 @@ import {
   isWeekendDate,
   parseDutyRosterText,
 } from '../../utils/rosterScheduler';
+import { ScheduleCalendarView } from './ScheduleCalendarView';
 
 interface RosterTabProps {
   canManageRoster: boolean;
@@ -61,6 +69,7 @@ interface StoredRosterPrefs {
   skipWeekends?: boolean;
   skipRedDays?: boolean;
   ignoreAvailabilityCount?: boolean;
+  scheduleViewMode?: 'list' | 'calendar';
   defaultDailyRequired?: number;
 }
 
@@ -153,6 +162,11 @@ export function RosterTab({
   const [ignoreAvailabilityCount, setIgnoreAvailabilityCount] = useState<boolean>(
     initialPrefs.ignoreAvailabilityCount ?? true,
   );
+  const [scheduleViewMode, setScheduleViewMode] = useState<'list' | 'calendar'>(
+    initialPrefs.scheduleViewMode || 'list',
+  );
+  const [holidayVersion, setHolidayVersion] = useState(0);
+  const [isSyncingHolidays, setIsSyncingHolidays] = useState(false);
 
   const yearOptions = useMemo(() => {
     const base = getCurrentYear();
@@ -176,6 +190,42 @@ export function RosterTab({
   );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Auto-sync latest official HK public holidays from 1823.gov.hk (cached 7 days)
+  useEffect(() => {
+    let active = true;
+    void syncHkPublicHolidays(false).then((res) => {
+      if (active && res.updated) {
+        setHolidayVersion((v) => v + 1);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const holidayMeta = useMemo(() => {
+    void holidayVersion;
+    return getHkHolidayCacheMeta();
+  }, [holidayVersion]);
+
+  const handleManualSyncHolidays = async () => {
+    if (isSyncingHolidays) return;
+    setIsSyncingHolidays(true);
+    try {
+      const res = await syncHkPublicHolidays(true);
+      setHolidayVersion((v) => v + 1);
+      if (res.updated) {
+        const range =
+          res.years.length > 0 ? `${res.years[0]}–${res.years[res.years.length - 1]}` : '';
+        onNotify(`已從 1823.gov.hk 更新香港公眾假期（${range}，共 ${res.count} 天）`, 'success');
+      } else {
+        onNotify(`更新香港假期失敗，目前沿用內建資料（${res.error || '網路錯誤'}）`, 'error');
+      }
+    } finally {
+      setIsSyncingHolidays(false);
+    }
+  };
 
   useEffect(() => {
     if (
@@ -238,6 +288,7 @@ export function RosterTab({
       skipWeekends,
       skipRedDays,
       ignoreAvailabilityCount,
+      scheduleViewMode,
       defaultDailyRequired,
     });
   }, [
@@ -251,6 +302,7 @@ export function RosterTab({
     skipWeekends,
     skipRedDays,
     ignoreAvailabilityCount,
+    scheduleViewMode,
     defaultDailyRequired,
   ]);
 
@@ -538,6 +590,33 @@ export function RosterTab({
 
             {savedSchedules.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setScheduleViewMode('list')}
+                    className={`flex items-center space-x-1 px-2.5 py-1 rounded-md font-semibold transition ${
+                      scheduleViewMode === 'list'
+                        ? 'bg-white text-sky-700 shadow-2xs'
+                        : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    <List className="w-3.5 h-3.5" />
+                    <span>清單</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScheduleViewMode('calendar')}
+                    className={`flex items-center space-x-1 px-2.5 py-1 rounded-md font-semibold transition ${
+                      scheduleViewMode === 'calendar'
+                        ? 'bg-white text-sky-700 shadow-2xs'
+                        : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    <CalendarDays className="w-3.5 h-3.5" />
+                    <span>月曆</span>
+                  </button>
+                </div>
+
                 <select
                   value={currentSchedule?.id || ''}
                   onChange={(e) => setSelectedViewScheduleId(e.target.value)}
@@ -570,8 +649,17 @@ export function RosterTab({
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              <div className="lg:col-span-2 overflow-x-auto custom-scrollbar border border-slate-200 rounded-xl">
-                <table className="w-full text-left text-xs border-collapse">
+              {scheduleViewMode === 'calendar' ? (
+                <div className="lg:col-span-2">
+                  <ScheduleCalendarView
+                    days={currentSchedule.days}
+                    editable={false}
+                    activeInspector={activeInspector}
+                  />
+                </div>
+              ) : (
+                <div className="lg:col-span-2 overflow-x-auto custom-scrollbar border border-slate-200 rounded-xl">
+                  <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
                       <th className="px-3 py-2.5 whitespace-nowrap">日期</th>
@@ -637,6 +725,7 @@ export function RosterTab({
                   </tbody>
                 </table>
               </div>
+              )}
 
               <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-3 h-fit">
                 <div className="font-bold text-slate-700 text-xs flex items-center space-x-1.5">
@@ -684,6 +773,26 @@ export function RosterTab({
           </h2>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => void handleManualSyncHolidays()}
+              disabled={isSyncingHolidays}
+              title={`從 1823.gov.hk 更新香港公眾假期（目前涵蓋 ${
+                holidayMeta.years.length > 0
+                  ? `${holidayMeta.years[0]}–${holidayMeta.years[holidayMeta.years.length - 1]}`
+                  : '內建'
+              }，共 ${holidayMeta.count} 天）`}
+              className="flex items-center space-x-1 px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-semibold transition disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${isSyncingHolidays ? 'animate-spin' : ''}`} />
+              <span>
+                香港假期
+                {holidayMeta.years.length > 0
+                  ? ` ${holidayMeta.years[0]}–${holidayMeta.years[holidayMeta.years.length - 1]}`
+                  : ''}
+              </span>
+            </button>
+
             <label className="flex items-center space-x-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
               <span className="text-slate-500">年份:</span>
               <select
@@ -901,32 +1010,38 @@ export function RosterTab({
               <>
                 <div className="space-y-1">
                   <label className="font-bold text-slate-600 block">起始日期</label>
-                  <select
+                  <input
+                    type="date"
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono outline-none"
-                  >
-                    {parsed.dates.map((d) => (
-                      <option key={d} value={d}>
-                        {formatDateWithWeekday(d)}
-                      </option>
-                    ))}
-                  </select>
+                    min={parsed.dates[0]}
+                    max={parsed.dates[parsed.dates.length - 1]}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setStartDate(next);
+                      if (endDate && next && next > endDate) {
+                        setEndDate(next);
+                      }
+                    }}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono outline-none focus:ring-2 focus:ring-sky-500"
+                  />
                 </div>
 
                 <div className="space-y-1">
                   <label className="font-bold text-slate-600 block">結束日期</label>
-                  <select
+                  <input
+                    type="date"
                     value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono outline-none"
-                  >
-                    {parsed.dates.map((d) => (
-                      <option key={d} value={d}>
-                        {formatDateWithWeekday(d)}
-                      </option>
-                    ))}
-                  </select>
+                    min={startDate || parsed.dates[0]}
+                    max={parsed.dates[parsed.dates.length - 1]}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setEndDate(next);
+                      if (startDate && next && next < startDate) {
+                        setStartDate(next);
+                      }
+                    }}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono outline-none focus:ring-2 focus:ring-sky-500"
+                  />
                 </div>
               </>
             )}
@@ -1031,14 +1146,43 @@ export function RosterTab({
       {draftDays.length > 0 && (
         <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-bold text-slate-800 text-sm">
-              排班結果與微調
-              {editingScheduleId && (
-                <span className="ml-2 text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full font-semibold">
-                  編輯已存班表
-                </span>
-              )}
-            </h3>
+            <div className="flex flex-wrap items-center gap-3">
+              <h3 className="font-bold text-slate-800 text-sm">
+                排班結果與微調
+                {editingScheduleId && (
+                  <span className="ml-2 text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full font-semibold">
+                    編輯已存班表
+                  </span>
+                )}
+              </h3>
+
+              <div className="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setScheduleViewMode('list')}
+                  className={`flex items-center space-x-1 px-2.5 py-1 rounded-md font-semibold transition ${
+                    scheduleViewMode === 'list'
+                      ? 'bg-white text-sky-700 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <List className="w-3.5 h-3.5" />
+                  <span>清單</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScheduleViewMode('calendar')}
+                  className={`flex items-center space-x-1 px-2.5 py-1 rounded-md font-semibold transition ${
+                    scheduleViewMode === 'calendar'
+                      ? 'bg-white text-sky-700 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <CalendarDays className="w-3.5 h-3.5" />
+                  <span>月曆</span>
+                </button>
+              </div>
+            </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <button
@@ -1100,9 +1244,21 @@ export function RosterTab({
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            {/* Daily Schedule Editor */}
-            <div className="lg:col-span-2 overflow-x-auto custom-scrollbar border border-slate-200 rounded-xl">
-              <table className="w-full text-left text-xs border-collapse">
+            {/* Daily Schedule Editor (List or Calendar) */}
+            {scheduleViewMode === 'calendar' ? (
+              <div className="lg:col-span-2">
+                <ScheduleCalendarView
+                  days={draftDays}
+                  editable={true}
+                  participatingStaff={participatingStaff}
+                  availabilityMatrix={availabilityMatrix}
+                  defaultDailyRequired={defaultDailyRequired}
+                  onUpdateDay={updateDay}
+                />
+              </div>
+            ) : (
+              <div className="lg:col-span-2 overflow-x-auto custom-scrollbar border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
                     <th className="px-3 py-2.5 whitespace-nowrap">日期</th>
@@ -1301,6 +1457,7 @@ export function RosterTab({
                 </tbody>
               </table>
             </div>
+            )}
 
             {/* Live Fairness Summary */}
             <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-3 h-fit">

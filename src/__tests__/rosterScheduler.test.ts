@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { getHkPublicHolidayName, isHkRedDay } from '../utils/hkHolidays';
+import {
+  getHkPublicHolidayName,
+  isHkRedDay,
+  parse1823HolidayJson,
+} from '../utils/hkHolidays';
 import {
   computeHistoricalWorkDaysMap,
   formatScheduleAsShareText,
@@ -254,5 +258,34 @@ describe('rosterScheduler', () => {
       ignoreAvailabilityCount: false,
     });
     expect(proportionalResult.summary.map((s) => s.assignedDays)).toEqual([4, 2]);
+  });
+
+  it('parses official 1823.gov.hk tc.json format including UTF-8 BOM', () => {
+    const sampleBomJson =
+      '\uFEFF' +
+      JSON.stringify({
+        vcalendar: [
+          {
+            vevent: [
+              {
+                dtstart: ['20280101', { value: 'DATE' }],
+                dtend: ['20280102', { value: 'DATE' }],
+                summary: '一月一日',
+              },
+              {
+                dtstart: ['20280126', { value: 'DATE' }],
+                dtend: ['20280128', { value: 'DATE' }],
+                summary: '農曆新年假期',
+              },
+            ],
+          },
+        ],
+      });
+
+    expect(parse1823HolidayJson(sampleBomJson)).toEqual({
+      '2028-01-01': '一月一日',
+      '2028-01-26': '農曆新年假期',
+      '2028-01-27': '農曆新年假期',
+    });
   });
 });
