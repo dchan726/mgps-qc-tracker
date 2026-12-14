@@ -283,8 +283,7 @@ export function AddTuModal({
                 onChange={(e) => onChange({ ...form, isFullTest: e.target.checked })}
                 className="rounded text-violet-600 focus:ring-violet-500 w-4 h-4"
               />
-              <span className="font-semibold text-violet-900">需要 Full Test</span>
-              <span className="text-[11px] text-violet-600">（HTM 02-01 完整氣體品質測試）</span>
+              <span className="font-semibold text-violet-900">Full Test</span>
             </label>
           </div>
 

@@ -37,9 +37,14 @@ describe('qcCriteria (HTM 02-01 2006 QC(MGPS))', () => {
 
     const entonoxBase = getApplicableCriteria(DEFAULT_HTM0201_CRITERIA, 'ENTONOX', false);
     const entonoxFull = getApplicableCriteria(DEFAULT_HTM0201_CRITERIA, 'ENTONOX', true);
-    expect(entonoxBase.map((c) => c.id)).toEqual(['entonox_o2', 'entonox_particulate']);
+    expect(entonoxBase.map((c) => c.id)).toEqual([
+      'entonox_o2',
+      'entonox_n2o',
+      'entonox_particulate',
+    ]);
     expect(entonoxFull.map((c) => c.id)).toEqual([
       'entonox_o2',
+      'entonox_n2o',
       'entonox_particulate',
       'entonox_water',
       'entonox_co',
@@ -64,10 +69,17 @@ describe('qcCriteria (HTM 02-01 2006 QC(MGPS))', () => {
     expect(evaluateTestItem(ma4O2, { value: '20.3' })).toBe('fail');
     expect(evaluateTestItem(ma4O2, { value: '21.5' })).toBe('fail');
 
-    const entonoxO2 = DEFAULT_HTM0201_CRITERIA.ENTONOX[0]; // 47.5 - 52.5
+    const entonoxO2 = DEFAULT_HTM0201_CRITERIA.ENTONOX[0]; // 48 - 52
     expect(evaluateTestItem(entonoxO2, { value: '50.0' })).toBe('pass');
-    expect(evaluateTestItem(entonoxO2, { value: '47.4' })).toBe('fail');
-    expect(evaluateTestItem(entonoxO2, { value: '52.6' })).toBe('fail');
+    expect(evaluateTestItem(entonoxO2, { value: '48' })).toBe('pass');
+    expect(evaluateTestItem(entonoxO2, { value: '52' })).toBe('pass');
+    expect(evaluateTestItem(entonoxO2, { value: '47.9' })).toBe('fail');
+    expect(evaluateTestItem(entonoxO2, { value: '52.1' })).toBe('fail');
+
+    const entonoxN2O = DEFAULT_HTM0201_CRITERIA.ENTONOX[1]; // 48 - 52
+    expect(evaluateTestItem(entonoxN2O, { value: '50.0' })).toBe('pass');
+    expect(evaluateTestItem(entonoxN2O, { value: '47.9' })).toBe('fail');
+    expect(evaluateTestItem(entonoxN2O, { value: '52.1' })).toBe('fail');
 
     const ma4Oil = DEFAULT_HTM0201_CRITERIA.MA4.find((c) => c.id === 'ma4_oil')!; // 0 - 0.1
     expect(evaluateTestItem(ma4Oil, { value: '0.05' })).toBe('pass');
@@ -174,14 +186,18 @@ describe('qcCriteria (HTM 02-01 2006 QC(MGPS))', () => {
     const summaryStr = formatTestResultsSummary(
       {
         gasType: 'OXY',
-        isFullTest: false,
+        isFullTest: true,
         testResults: {
           oxy_conc: { value: '99.7' },
           oxy_particulate: { value: 'pass' },
+          oxy_water: { value: '67', operator: '<=' },
+          oxy_co: { value: '2', operator: '=' },
         },
       },
       DEFAULT_HTM0201_CRITERIA,
     );
-    expect(summaryStr).toBe('O₂ 濃度（氣體辨識）: 99.7 % v/v (合格); 微粒檢查: 合格');
+    expect(summaryStr).toBe(
+      'O₂ 濃度: 99.7 % v/v (合格); 微粒檢查: 合格; 水分 (H₂O): ≤ 67 ppm (合格); 一氧化碳 (CO): 2 ppm (合格)',
+    );
   });
 });

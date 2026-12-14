@@ -21,7 +21,7 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
   OXY: [
     {
       id: 'oxy_conc',
-      name: 'O₂ 濃度（氣體辨識）',
+      name: 'O₂ 濃度',
       scope: 'all',
       inputType: 'number',
       unit: '% v/v',
@@ -86,7 +86,7 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
   MA4: [
     {
       id: 'ma4_o2',
-      name: 'O₂ 濃度（氣體辨識）',
+      name: 'O₂ 濃度',
       scope: 'all',
       inputType: 'number',
       unit: '% v/v',
@@ -184,7 +184,7 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
   SA7: [
     {
       id: 'sa7_o2',
-      name: 'O₂ 濃度（氣體辨識）',
+      name: 'O₂ 濃度',
       scope: 'all',
       inputType: 'number',
       unit: '% v/v',
@@ -282,7 +282,7 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
   N2O: [
     {
       id: 'n2o_conc',
-      name: 'N₂O 濃度（氣體辨識）',
+      name: 'N₂O 濃度',
       scope: 'all',
       inputType: 'number',
       unit: '% v/v',
@@ -349,12 +349,23 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
   ENTONOX: [
     {
       id: 'entonox_o2',
-      name: 'O₂ 濃度（氣體辨識）',
+      name: 'O₂ 濃度',
       scope: 'all',
       inputType: 'number',
       unit: '% v/v',
-      min: 47.5,
-      max: 52.5,
+      min: 48,
+      max: 52,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'entonox_n2o',
+      name: 'N₂O 濃度',
+      scope: 'all',
+      inputType: 'number',
+      unit: '% v/v',
+      min: 48,
+      max: 52,
       enabled: true,
       isDefault: true,
     },
@@ -416,7 +427,7 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
   CO2: [
     {
       id: 'co2_conc',
-      name: 'CO₂ 濃度（氣體辨識）',
+      name: 'CO₂ 濃度',
       scope: 'all',
       inputType: 'number',
       unit: '% v/v',
@@ -595,10 +606,12 @@ export const sanitizeTestResultsMap = (raw: unknown): QcTestResultsMap | undefin
     const e = rawEntry as Record<string, unknown>;
     const value = String(e.value ?? '').trim();
     const note = String(e.note ?? '').trim();
+    const operator = e.operator === '<=' || e.operator === '=' ? e.operator : undefined;
     const verdict = e.verdict === 'pass' || e.verdict === 'fail' ? e.verdict : undefined;
     if (!value && !note && !verdict) continue;
     cleaned[id] = {
       value,
+      ...(operator && value ? { operator } : {}),
       ...(verdict ? { verdict } : {}),
       ...(note ? { note } : {}),
     };
@@ -639,7 +652,8 @@ export const evaluateTestItem = (
 
   if (criterion.inputType === 'number') {
     if (!rawVal) return 'untested';
-    const num = Number(rawVal);
+    const numericStr = rawVal.replace(/^(?:≤|<=|<)\s*/, '');
+    const num = Number(numericStr);
     if (!Number.isFinite(num)) return 'fail';
     if (criterion.min !== undefined && num < criterion.min) return 'fail';
     if (criterion.max !== undefined && num > criterion.max) return 'fail';
@@ -737,7 +751,10 @@ export const formatTestResultsSummary = (
       parts.push(`${c.name}: ${verdictLabel}`);
     } else if (c.inputType === 'number') {
       const unitStr = c.unit ? ` ${c.unit}` : '';
-      parts.push(`${c.name}: ${res.value}${unitStr} (${verdictLabel})`);
+      const useLte =
+        res.operator === '<=' || (res.operator === undefined && c.scope === 'full_test');
+      const prefix = useLte && !/^(?:≤|<=|<)/.test(res.value) ? '≤ ' : '';
+      parts.push(`${c.name}: ${prefix}${res.value}${unitStr} (${verdictLabel})`);
     } else {
       parts.push(`${c.name}: ${res.value} (${verdictLabel})`);
     }

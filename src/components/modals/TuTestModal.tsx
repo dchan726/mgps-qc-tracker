@@ -118,19 +118,35 @@ export function TuTestModal({
     syncStatusFromResults(results, next);
   };
 
-  const handleValueChange = (criterionId: string, nextValue: string) => {
+  const handleValueChange = (criterion: QcTestCriterion, nextValue: string) => {
     setResults((prev) => {
-      const existing = prev[criterionId];
+      const existing = prev[criterion.id];
+      const defaultOp = criterion.scope === 'full_test' && criterion.inputType === 'number'
+        ? '<='
+        : undefined;
+      const operator = existing?.operator ?? defaultOp;
       const next: QcTestResultsMap = {
         ...prev,
-        [criterionId]: {
+        [criterion.id]: {
           ...existing,
           value: nextValue,
+          ...(operator ? { operator } : {}),
         },
       };
       syncStatusFromResults(next, isFullTest);
       return next;
     });
+  };
+
+  const handleToggleOperator = (criterionId: string, currentOp: '<=' | '=') => {
+    const nextOp: '<=' | '=' = currentOp === '<=' ? '=' : '<=';
+    setResults((prev) => ({
+      ...prev,
+      [criterionId]: {
+        ...(prev[criterionId] || { value: '' }),
+        operator: nextOp,
+      },
+    }));
   };
 
   const handleTextVerdictChange = (criterionId: string, nextVerdict: 'pass' | 'fail' | undefined) => {
@@ -205,30 +221,50 @@ export function TuTestModal({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {c.inputType === 'number' && (
-            <div className="flex items-center">
-              <input
-                type="number"
-                step="any"
-                inputMode="decimal"
-                placeholder="輸入數值"
-                value={val}
-                onChange={(e) => handleValueChange(c.id, e.target.value)}
-                className="w-28 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono outline-none focus:ring-2 focus:ring-sky-500"
-              />
-              {c.unit && (
-                <span className="ml-1.5 text-[11px] font-mono text-slate-500 min-w-[36px]">
-                  {c.unit}
-                </span>
-              )}
-            </div>
-          )}
+          {c.inputType === 'number' && (() => {
+            const isFullNumeric = c.scope === 'full_test';
+            const op: '<=' | '=' = entry?.operator ?? (isFullNumeric ? '<=' : '=');
+            return (
+              <div className="flex items-center">
+                {isFullNumeric && (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleOperator(c.id, op)}
+                    title="切換 ≤ / 實數"
+                    className={`px-2 py-1.5 rounded-l-lg border border-r-0 text-xs font-bold font-mono transition ${
+                      op === '<='
+                        ? 'bg-violet-50 border-violet-300 text-violet-700'
+                        : 'bg-slate-100 border-slate-300 text-slate-500 hover:bg-slate-200'
+                    }`}
+                  >
+                    {op === '<=' ? '≤' : '='}
+                  </button>
+                )}
+                <input
+                  type="number"
+                  step="any"
+                  inputMode="decimal"
+                  placeholder="輸入數值"
+                  value={val}
+                  onChange={(e) => handleValueChange(c, e.target.value)}
+                  className={`w-24 bg-white border border-slate-300 px-2.5 py-1.5 text-xs font-mono outline-none focus:ring-2 focus:ring-sky-500 ${
+                    isFullNumeric ? 'rounded-r-lg' : 'rounded-lg w-28'
+                  }`}
+                />
+                {c.unit && (
+                  <span className="ml-1.5 text-[11px] font-mono text-slate-500 min-w-[36px]">
+                    {c.unit}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
 
           {c.inputType === 'pass_fail' && (
             <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden text-[11px] font-semibold">
               <button
                 type="button"
-                onClick={() => handleValueChange(c.id, val === 'pass' ? '' : 'pass')}
+                onClick={() => handleValueChange(c, val === 'pass' ? '' : 'pass')}
                 className={`px-2.5 py-1.5 transition ${
                   val === 'pass'
                     ? 'bg-emerald-600 text-white'
@@ -239,7 +275,7 @@ export function TuTestModal({
               </button>
               <button
                 type="button"
-                onClick={() => handleValueChange(c.id, val === 'fail' ? '' : 'fail')}
+                onClick={() => handleValueChange(c, val === 'fail' ? '' : 'fail')}
                 className={`px-2.5 py-1.5 border-l border-slate-200 transition ${
                   val === 'fail'
                     ? 'bg-rose-600 text-white'
@@ -257,7 +293,7 @@ export function TuTestModal({
                 type="text"
                 placeholder="輸入紀錄"
                 value={val}
-                onChange={(e) => handleValueChange(c.id, e.target.value)}
+                onChange={(e) => handleValueChange(c, e.target.value)}
                 className="w-36 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-sky-500"
               />
               <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden text-[11px] font-semibold">
@@ -366,10 +402,7 @@ export function TuTestModal({
                   onChange={(e) => handleToggleFullTest(e.target.checked)}
                   className="rounded text-violet-600 focus:ring-violet-500 w-4 h-4"
                 />
-                <span className="font-bold text-slate-800">Full Test 點位</span>
-                <span className="text-[11px] text-slate-500">
-                  （HTM 02-01 完整氣體品質分析）
-                </span>
+                <span className="font-bold text-slate-800">Full Test</span>
               </label>
 
               <div className="flex items-center gap-2">
@@ -395,9 +428,7 @@ export function TuTestModal({
             {/* Base QC Criteria */}
             {baseCriteria.length > 0 && (
               <div className="space-y-2">
-                <div className="font-bold text-slate-700 text-xs">
-                  基礎 QC 品質與辨識測試（HTM 02-01）
-                </div>
+                <div className="font-bold text-slate-700 text-xs">基礎測試</div>
                 <div className="space-y-2">{baseCriteria.map(renderCriterionRow)}</div>
               </div>
             )}
@@ -406,15 +437,13 @@ export function TuTestModal({
             {isFullTest && (
               <div className="space-y-2">
                 <div className="flex items-center space-x-2">
-                  <span className="font-bold text-violet-800 text-xs">
-                    Full Test 完整氣體品質測試（HTM 02-01）
-                  </span>
+                  <span className="font-bold text-violet-800 text-xs">Full Test</span>
                 </div>
                 {fullTestCriteria.length > 0 ? (
                   <div className="space-y-2">{fullTestCriteria.map(renderCriterionRow)}</div>
                 ) : (
                   <div className="border border-dashed border-slate-200 rounded-xl p-4 text-center text-slate-400">
-                    此氣體目前未設定額外 Full Test 項目，可於「設定」頁新增。
+                    無 Full Test 項目
                   </div>
                 )}
               </div>
@@ -422,7 +451,7 @@ export function TuTestModal({
 
             {applicableCriteria.length === 0 && (
               <div className="border border-dashed border-slate-200 rounded-xl p-6 text-center text-slate-400">
-                此氣體尚未啟用任何 QC 測試項目，請於「設定」頁配置。
+                未啟用測試項目
               </div>
             )}
 

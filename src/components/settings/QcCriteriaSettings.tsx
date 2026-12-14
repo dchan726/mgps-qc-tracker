@@ -143,7 +143,7 @@ export function QcCriteriaSettings({ qcCriteria, onSaveCriteria }: QcCriteriaSet
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <h3 className="font-bold text-slate-800 text-sm flex items-center space-x-2">
           <FlaskConical className="w-4 h-4 text-sky-600" />
-          <span>HTM 02-01 (2006) QC 測試項目與準則</span>
+          <span>QC 測試項目與準則</span>
         </h3>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -203,7 +203,7 @@ export function QcCriteriaSettings({ qcCriteria, onSaveCriteria }: QcCriteriaSet
       {/* Criteria List for Selected Gas */}
       {currentList.length === 0 ? (
         <div className="border border-dashed border-slate-200 rounded-xl p-6 text-center text-xs text-slate-400">
-          此氣體尚未設定測試項目，可於下方新增或按「恢復預設」。
+          尚未設定測試項目
         </div>
       ) : (
         <div className="space-y-2 text-xs">
@@ -292,7 +292,7 @@ export function QcCriteriaSettings({ qcCriteria, onSaveCriteria }: QcCriteriaSet
                 ) : (
                   <input
                     type="text"
-                    placeholder="準則說明（例：無可見微粒）"
+                    placeholder="準則說明"
                     value={c.criteriaText || ''}
                     onChange={(e) =>
                       handleUpdateCriterion(c.id, { criteriaText: e.target.value })
@@ -343,7 +343,7 @@ export function QcCriteriaSettings({ qcCriteria, onSaveCriteria }: QcCriteriaSet
         <div className="flex flex-wrap items-center gap-2">
           <input
             type="text"
-            placeholder="項目名稱（例：露點溫度、揮發性有機物）"
+            placeholder="項目名稱"
             value={newForm.name}
             onChange={(e) => setNewForm((prev) => ({ ...prev, name: e.target.value }))}
             className="flex-1 min-w-[180px] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 outline-none focus:ring-2 focus:ring-sky-500"

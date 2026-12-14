@@ -28,6 +28,7 @@ export type QcTestCriteriaByGas = Record<string, QcTestCriterion[]>;
 
 export interface QcTestItemResult {
   value: string;
+  operator?: '<=' | '=';
   verdict?: 'pass' | 'fail';
   note?: string;
 }
