@@ -11,7 +11,7 @@ import {
 } from '../utils/qcCriteria';
 
 describe('qcCriteria (HTM 02-01 2006 QC(MGPS))', () => {
-  it('separates base criteria (all TUs) from Full Test Table 34 quality criteria per gas', () => {
+  it('separates base criteria (all TUs) from Full Test quality criteria per gas', () => {
     const oxyBase = getApplicableCriteria(DEFAULT_HTM0201_CRITERIA, 'OXY', false);
     const oxyFull = getApplicableCriteria(DEFAULT_HTM0201_CRITERIA, 'OXY', true);
     expect(oxyBase.map((c) => c.id)).toEqual(['oxy_conc', 'oxy_particulate', 'oxy_odour']);
@@ -29,6 +29,24 @@ describe('qcCriteria (HTM 02-01 2006 QC(MGPS))', () => {
     expect(ma4Full.map((c) => c.id)).toContain('ma4_so2');
     expect(ma4Full.map((c) => c.id)).toContain('ma4_nox');
 
+    // N2O, CO2, and Entonox should not include odour tests
+    const n2oBase = getApplicableCriteria(DEFAULT_HTM0201_CRITERIA, 'N2O', false);
+    expect(n2oBase.map((c) => c.id)).toEqual(['n2o_conc', 'n2o_particulate']);
+    const co2Base = getApplicableCriteria(DEFAULT_HTM0201_CRITERIA, 'CO2', false);
+    expect(co2Base.map((c) => c.id)).toEqual(['co2_conc', 'co2_particulate']);
+
+    const entonoxBase = getApplicableCriteria(DEFAULT_HTM0201_CRITERIA, 'ENTONOX', false);
+    const entonoxFull = getApplicableCriteria(DEFAULT_HTM0201_CRITERIA, 'ENTONOX', true);
+    expect(entonoxBase.map((c) => c.id)).toEqual(['entonox_o2', 'entonox_particulate']);
+    expect(entonoxFull.map((c) => c.id)).toEqual([
+      'entonox_o2',
+      'entonox_particulate',
+      'entonox_water',
+      'entonox_co',
+      'entonox_co2',
+      'entonox_nox',
+    ]);
+
     const vacBase = getApplicableCriteria(DEFAULT_HTM0201_CRITERIA, 'VAC', false);
     expect(vacBase).toHaveLength(1);
     expect(vacBase[0].id).toBe('vac_suction_identity');
@@ -45,6 +63,11 @@ describe('qcCriteria (HTM 02-01 2006 QC(MGPS))', () => {
     expect(evaluateTestItem(ma4O2, { value: '20.9' })).toBe('pass');
     expect(evaluateTestItem(ma4O2, { value: '20.3' })).toBe('fail');
     expect(evaluateTestItem(ma4O2, { value: '21.5' })).toBe('fail');
+
+    const entonoxO2 = DEFAULT_HTM0201_CRITERIA.ENTONOX[0]; // 47.5 - 52.5
+    expect(evaluateTestItem(entonoxO2, { value: '50.0' })).toBe('pass');
+    expect(evaluateTestItem(entonoxO2, { value: '47.4' })).toBe('fail');
+    expect(evaluateTestItem(entonoxO2, { value: '52.6' })).toBe('fail');
 
     const ma4Oil = DEFAULT_HTM0201_CRITERIA.MA4.find((c) => c.id === 'ma4_oil')!; // 0 - 0.1
     expect(evaluateTestItem(ma4Oil, { value: '0.05' })).toBe('pass');

@@ -74,6 +74,12 @@ export const GAS_CONFIG: Record<KnownGasType, GasConfigEntry> = {
     text: 'text-blue-700',
     badge: 'bg-blue-100 text-blue-800 border-blue-300',
   },
+  ENTONOX: {
+    name: 'Entonox',
+    bg: 'bg-teal-600',
+    text: 'text-teal-700',
+    badge: 'bg-teal-100 text-teal-800 border-teal-300',
+  },
   CO2: {
     name: 'CO2',
     bg: 'bg-slate-600',

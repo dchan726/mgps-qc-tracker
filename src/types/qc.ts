@@ -1,4 +1,4 @@
-export type KnownGasType = 'OXY' | 'VAC' | 'MA4' | 'SA7' | 'N2O' | 'CO2';
+export type KnownGasType = 'OXY' | 'VAC' | 'MA4' | 'SA7' | 'N2O' | 'ENTONOX' | 'CO2';
 export type GasType = KnownGasType | (string & {});
 
 export type QcStatus = 'Pending' | 'Completed' | 'Defect';

@@ -92,7 +92,7 @@ export const cleanSupplyZone = (supply = '', tuNo = ''): string => {
     str = str.split(/\/(TU|NIST)\//i)[0];
   }
 
-  str = str.replace(/\/(OXY|VAC|MA4|SA7|N2O|CO2|ΟΧΥ)\//gi, '/');
+  str = str.replace(/\/(OXY|VAC|MA4|SA7|N2O|ENTONOX|CO2|ΟΧΥ)\//gi, '/');
   str = str.replace(/\/+/g, '/').replace(/\/$/, '');
 
   const match = str.match(/([A-Z0-9/]+F\/)?(AVSU[\s_/-]*\d+[A-Z]?)/i);
@@ -139,7 +139,7 @@ export const stripGasFromTuNo = (tuNo = '', gasType = ''): string => {
   const raw = String(tuNo || '').trim();
   if (!raw) return '';
 
-  const tokens = ['OXY', 'O2', 'VAC', 'MA4', 'SA7', 'N2O', 'CO2', 'ΟΧΥ'];
+  const tokens = ['OXY', 'O2', 'VAC', 'MA4', 'SA7', 'N2O', 'ENTONOX', 'CO2', 'ΟΧΥ'];
   const customGas = String(gasType || '').trim().toUpperCase();
   if (customGas && !tokens.includes(customGas)) {
     tokens.push(customGas);

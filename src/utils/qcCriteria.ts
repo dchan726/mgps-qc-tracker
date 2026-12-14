@@ -13,7 +13,7 @@ import type {
 } from '../types/qc';
 
 /**
- * Built-in HTM 02-01 (2006) Part A Table 34 Quality Controller (QC(MGPS)) test criteria.
+ * Built-in HTM 02-01 (2006) Quality Controller (QC(MGPS)) test criteria.
  * Covers gas identity, particulate/odour checks (all TUs) and full pharmacopoeial
  * gas quality & impurity checks (Full Test TUs). Excludes engineering/mechanical/pressure/flow tests.
  */
@@ -301,15 +301,6 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
       isDefault: true,
     },
     {
-      id: 'n2o_odour',
-      name: '異味檢查',
-      scope: 'all',
-      inputType: 'pass_fail',
-      criteriaText: '無異味',
-      enabled: true,
-      isDefault: true,
-    },
-    {
       id: 'n2o_water',
       name: '水分 (H₂O)',
       scope: 'full_test',
@@ -355,6 +346,73 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
     },
   ],
 
+  ENTONOX: [
+    {
+      id: 'entonox_o2',
+      name: 'O₂ 濃度（氣體辨識）',
+      scope: 'all',
+      inputType: 'number',
+      unit: '% v/v',
+      min: 47.5,
+      max: 52.5,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'entonox_particulate',
+      name: '微粒檢查',
+      scope: 'all',
+      inputType: 'pass_fail',
+      criteriaText: '無可見微粒',
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'entonox_water',
+      name: '水分 (H₂O)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 67,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'entonox_co',
+      name: '一氧化碳 (CO)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 5,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'entonox_co2',
+      name: '二氧化碳 (CO₂)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 300,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'entonox_nox',
+      name: '氮氧化物 (NO / NO₂)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 2,
+      enabled: true,
+      isDefault: true,
+    },
+  ],
+
   CO2: [
     {
       id: 'co2_conc',
@@ -373,15 +431,6 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
       scope: 'all',
       inputType: 'pass_fail',
       criteriaText: '無可見微粒',
-      enabled: true,
-      isDefault: true,
-    },
-    {
-      id: 'co2_odour',
-      name: '異味檢查',
-      scope: 'all',
-      inputType: 'pass_fail',
-      criteriaText: '無異味',
       enabled: true,
       isDefault: true,
     },

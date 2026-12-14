@@ -26,10 +26,10 @@ export interface PageParseContext {
 }
 
 const TU_REGEX =
-  /[A-Z0-9-]+\/[A-Z0-9]+F\/AVSU[A-Z0-9_-]*\/TU\/(?:OXY|VAC|MA4|SA7|N2O|CO2|ΟΧΥ)\/[A-Z0-9-]+|\S*\/TU\/(?:OXY|VAC|MA4|SA7|N2O|CO2|ΟΧΥ)\/[A-Z0-9-]+|\S*\/TU\/[A-Z0-9-]+/i;
+  /[A-Z0-9-]+\/[A-Z0-9]+F\/AVSU[A-Z0-9_-]*\/TU\/(?:OXY|VAC|MA4|SA7|N2O|ENTONOX|CO2|ΟΧΥ)\/[A-Z0-9-]+|\S*\/TU\/(?:OXY|VAC|MA4|SA7|N2O|ENTONOX|CO2|ΟΧΥ)\/[A-Z0-9-]+|\S*\/TU\/[A-Z0-9-]+/i;
 
 const NIST_REGEX =
-  /[A-Z0-9-]+\/[A-Z0-9]+F\/AVSU[A-Z0-9_-]*\/NIST\/(?:OXY|VAC|MA4|SA7|N2O|CO2|ΟΧΥ)\/[A-Z0-9-]+|\S*\/NIST\/(?:OXY|VAC|MA4|SA7|N2O|CO2|ΟΧΥ)\/[A-Z0-9-]+|\S*\/NIST\/[A-Z0-9-]+/i;
+  /[A-Z0-9-]+\/[A-Z0-9]+F\/AVSU[A-Z0-9_-]*\/NIST\/(?:OXY|VAC|MA4|SA7|N2O|ENTONOX|CO2|ΟΧΥ)\/[A-Z0-9-]+|\S*\/NIST\/(?:OXY|VAC|MA4|SA7|N2O|ENTONOX|CO2|ΟΧΥ)\/[A-Z0-9-]+|\S*\/NIST\/[A-Z0-9-]+/i;
 
 export const normalizePointCode = (raw: string): string =>
   String(raw || '')
@@ -43,6 +43,7 @@ export const detectGasCode = (text: string, fallback = ''): string => {
   if (u.includes('/VAC/')) return 'VAC';
   if (u.includes('/MA4/')) return 'MA4';
   if (u.includes('/SA7/')) return 'SA7';
+  if (u.includes('/ENTONOX/') || u.includes('ENTONOX')) return 'ENTONOX';
   if (u.includes('/N2O/')) return 'N2O';
   if (u.includes('/CO2/')) return 'CO2';
   return fallback || 'OXY';
@@ -130,7 +131,7 @@ export const parsePageTextItems = (
       if (tuMatch) facilityText = facilityText.replace(tuMatch[0], ' ');
       if (nistMatch) facilityText = facilityText.replace(nistMatch[0], ' ');
       facilityText = facilityText
-        .replace(/\b(OXY|VAC|MA4|SA7|N2O|CO2)\b/g, ' ')
+        .replace(/\b(OXY|VAC|MA4|SA7|N2O|ENTONOX|CO2)\b/g, ' ')
         .replace(/(?:^|\s)-(?=\s|$)/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();

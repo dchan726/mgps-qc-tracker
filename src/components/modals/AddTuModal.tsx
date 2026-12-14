@@ -44,7 +44,7 @@ export function AddTuModal({
 
     // Auto-fill filter fields from standard TU / NIST code when recognizable
     const upper = value.toUpperCase();
-    if (/\/(OXY|VAC|MA4|SA7|N2O|CO2)\//.test(upper)) {
+    if (/\/(OXY|VAC|MA4|SA7|N2O|ENTONOX|CO2)\//.test(upper)) {
       next.gasType = detectGasCode(value, form.gasType);
     }
     if (!form.supply) {

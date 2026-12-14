@@ -368,7 +368,7 @@ export function TuTestModal({
                 />
                 <span className="font-bold text-slate-800">Full Test 點位</span>
                 <span className="text-[11px] text-slate-500">
-                  （HTM 02-01 Table 34 完整氣體品質分析）
+                  （HTM 02-01 完整氣體品質分析）
                 </span>
               </label>
 
@@ -407,7 +407,7 @@ export function TuTestModal({
               <div className="space-y-2">
                 <div className="flex items-center space-x-2">
                   <span className="font-bold text-violet-800 text-xs">
-                    Full Test 完整氣體品質測試（HTM 02-01 Table 34）
+                    Full Test 完整氣體品質測試（HTM 02-01）
                   </span>
                 </div>
                 {fullTestCriteria.length > 0 ? (
