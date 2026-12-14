@@ -35,6 +35,7 @@ export interface MultiFilterBarProps {
   uniqueSupplies: string[];
   uniqueTowers: string[];
   uniqueFloors: string[];
+  uniqueGases?: string[];
   rightActions?: React.ReactNode;
 }
 
@@ -64,6 +65,7 @@ export function MultiFilterBar({
   uniqueSupplies,
   uniqueTowers,
   uniqueFloors,
+  uniqueGases,
   rightActions,
 }: MultiFilterBarProps) {
   const [openFilterMenu, setOpenFilterMenu] = useState<FilterMenuKey>(null);
@@ -92,26 +94,14 @@ export function MultiFilterBar({
     filterTower.length > 0 ||
     filterFloor.length > 0;
 
+  const gasOptions = uniqueGases ?? GAS_KEYS;
+
   return (
     <div
       ref={filterBarRef}
       className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs"
     >
       <span className="text-slate-500 font-semibold text-[11px]">多重篩選:</span>
-
-      <MultiSelectFilter
-        label="氣體種類"
-        options={GAS_KEYS.map((gKey) => ({
-          value: gKey,
-          label: getGasConfig(gKey).name,
-          className: getGasConfig(gKey).text,
-        }))}
-        selected={filterGas}
-        onToggle={onToggleGas}
-        onClear={onClearGas}
-        isOpen={openFilterMenu === 'gas'}
-        onToggleOpen={() => setOpenFilterMenu(openFilterMenu === 'gas' ? null : 'gas')}
-      />
 
       <MultiSelectFilter
         label="QC 狀態"
@@ -141,40 +131,69 @@ export function MultiFilterBar({
         onToggleOpen={() => setOpenFilterMenu(openFilterMenu === 'schedule' ? null : 'schedule')}
       />
 
-      <MultiSelectFilter
-        label="AVSU"
-        widthClass="w-60"
-        options={uniqueSupplies.map((sup) => ({ value: sup, label: sup }))}
-        selected={filterSupply}
-        onToggle={onToggleSupply}
-        onClear={onClearSupply}
-        isOpen={openFilterMenu === 'supply'}
-        onToggleOpen={() => setOpenFilterMenu(openFilterMenu === 'supply' ? null : 'supply')}
-        emptyText="暫無 AVSU 資料"
-      />
+      <div className="flex flex-wrap items-center gap-1.5">
+        <MultiSelectFilter
+          label="大樓/座"
+          widthClass="w-52"
+          options={uniqueTowers.map((tw) => ({ value: tw, label: tw }))}
+          selected={filterTower}
+          onToggle={onToggleTower}
+          onClear={onClearTower}
+          isOpen={openFilterMenu === 'tower'}
+          onToggleOpen={() => setOpenFilterMenu(openFilterMenu === 'tower' ? null : 'tower')}
+          emptyText="暫無大樓資料"
+        />
 
-      <MultiSelectFilter
-        label="大樓/座"
-        widthClass="w-52"
-        options={uniqueTowers.map((tw) => ({ value: tw, label: tw }))}
-        selected={filterTower}
-        onToggle={onToggleTower}
-        onClear={onClearTower}
-        isOpen={openFilterMenu === 'tower'}
-        onToggleOpen={() => setOpenFilterMenu(openFilterMenu === 'tower' ? null : 'tower')}
-        emptyText="暫無大樓資料"
-      />
+        <span className="text-slate-300 select-none font-semibold" aria-hidden="true">
+          ›
+        </span>
 
-      <MultiSelectFilter
-        label="樓層"
-        options={uniqueFloors.map((fl) => ({ value: fl, label: fl }))}
-        selected={filterFloor}
-        onToggle={onToggleFloor}
-        onClear={onClearFloor}
-        isOpen={openFilterMenu === 'floor'}
-        onToggleOpen={() => setOpenFilterMenu(openFilterMenu === 'floor' ? null : 'floor')}
-        emptyText="暫無樓層資料"
-      />
+        <MultiSelectFilter
+          label="樓層"
+          options={uniqueFloors.map((fl) => ({ value: fl, label: fl }))}
+          selected={filterFloor}
+          onToggle={onToggleFloor}
+          onClear={onClearFloor}
+          isOpen={openFilterMenu === 'floor'}
+          onToggleOpen={() => setOpenFilterMenu(openFilterMenu === 'floor' ? null : 'floor')}
+          emptyText="暫無樓層資料"
+        />
+
+        <span className="text-slate-300 select-none font-semibold" aria-hidden="true">
+          ›
+        </span>
+
+        <MultiSelectFilter
+          label="AVSU"
+          widthClass="w-60"
+          options={uniqueSupplies.map((sup) => ({ value: sup, label: sup }))}
+          selected={filterSupply}
+          onToggle={onToggleSupply}
+          onClear={onClearSupply}
+          isOpen={openFilterMenu === 'supply'}
+          onToggleOpen={() => setOpenFilterMenu(openFilterMenu === 'supply' ? null : 'supply')}
+          emptyText="暫無 AVSU 資料"
+        />
+
+        <span className="text-slate-300 select-none font-semibold" aria-hidden="true">
+          ›
+        </span>
+
+        <MultiSelectFilter
+          label="氣體種類"
+          options={gasOptions.map((gKey) => ({
+            value: gKey,
+            label: getGasConfig(gKey).name,
+            className: getGasConfig(gKey).text,
+          }))}
+          selected={filterGas}
+          onToggle={onToggleGas}
+          onClear={onClearGas}
+          isOpen={openFilterMenu === 'gas'}
+          onToggleOpen={() => setOpenFilterMenu(openFilterMenu === 'gas' ? null : 'gas')}
+          emptyText="暫無氣體資料"
+        />
+      </div>
 
       <div className="ml-auto flex items-center gap-2">
         {rightActions}

@@ -8,6 +8,7 @@ import type {
   NewTuFormState,
   QcStatus,
   ScheduleStatus,
+  SortDirection,
   StartupTab,
   TableSortBy,
 } from '../types/qc';
@@ -135,11 +136,12 @@ export const getStatusConfig = (status?: string): StatusConfigEntry => {
 };
 
 export const GROUP_DIMENSION_OPTIONS: Array<{ value: GroupDimension; label: string }> = [
-  { value: 'supply', label: '依 AVSU' },
+  { value: 'status', label: '依 QC 狀態' },
+  { value: 'schedule', label: '依完成時效' },
   { value: 'tower', label: '依大樓/座' },
   { value: 'floor', label: '依樓層' },
+  { value: 'supply', label: '依 AVSU' },
   { value: 'gasType', label: '依氣體種類' },
-  { value: 'status', label: '依 QC 狀態' },
 ];
 
 export const SCHEDULE_STATUS_MAP: Record<
@@ -171,21 +173,39 @@ export const SCHEDULE_STATUS_MAP: Record<
 export const SCHEDULE_STATUS_KEYS = Object.keys(SCHEDULE_STATUS_MAP) as ScheduleStatus[];
 
 export const DASHBOARD_SORT_OPTIONS: Array<{ value: DashboardSortBy; label: string }> = [
-  { value: 'total_desc', label: '點位數量 (多 → 少)' },
-  { value: 'total_asc', label: '點位數量 (少 → 多)' },
-  { value: 'passRate_desc', label: '合格率 (高 → 低)' },
-  { value: 'passRate_asc', label: '合格率 (低 → 高)' },
-  { value: 'defect_desc', label: '缺失數量 (多 → 少)' },
-  { value: 'delayed_desc', label: '延誤數量 (多 → 少)' },
-  { value: 'onTimeRate_asc', label: '準時率 (低 → 高)' },
-  { value: 'name_asc', label: '區域名稱 (A - Z)' },
+  { value: 'total', label: '點位數量' },
+  { value: 'passRate', label: '合格率' },
+  { value: 'defect', label: '缺失數量' },
+  { value: 'delayed', label: '延誤數量' },
+  { value: 'onTimeRate', label: '準時率' },
+  { value: 'name', label: '名稱' },
 ];
+
+export const getDashboardSortDirectionLabel = (
+  sortBy: DashboardSortBy,
+  dir: SortDirection,
+): string => {
+  if (sortBy === 'name') {
+    return dir === 'asc' ? 'A → Z' : 'Z → A';
+  }
+  if (sortBy === 'passRate' || sortBy === 'onTimeRate') {
+    return dir === 'desc' ? '高 → 低' : '低 → 高';
+  }
+  return dir === 'desc' ? '多 → 少' : '少 → 多';
+};
 
 export const TABLE_SORT_OPTIONS: Array<{ value: TableSortBy; label: string }> = [
   { value: 'tuNo', label: 'TU 編號' },
   { value: 'supply', label: 'AVSU' },
   { value: 'status', label: 'QC 狀態' },
 ];
+
+export const getTableSortDirectionLabel = (sortBy: TableSortBy, dir: SortDirection): string => {
+  if (sortBy === 'status') {
+    return dir === 'asc' ? '正序' : '倒序';
+  }
+  return dir === 'asc' ? 'A → Z' : 'Z → A';
+};
 
 export const DEFAULT_TAB_OPTIONS: Array<{ value: StartupTab; label: string }> = [
   { value: 'dashboard', label: '進度分析' },
@@ -227,9 +247,11 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultTab: 'dashboard',
   tabOrder: [...DEFAULT_TAB_ORDER],
   dashboardGroupBy: 'supply',
-  dashboardSort: 'total_desc',
+  dashboardSort: 'total',
+  dashboardSortDir: 'desc',
   tableGroupBy: 'supply',
   tableSortBy: 'tuNo',
+  tableSortDir: 'asc',
   defaultCollapsed: false,
   dashboardDefaultFilters: { ...EMPTY_MULTI_FILTERS },
   tableDefaultFilters: { ...EMPTY_MULTI_FILTERS },

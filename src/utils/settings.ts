@@ -18,6 +18,7 @@ import type {
   MultiFilterValues,
   QcStatus,
   ScheduleStatus,
+  SortDirection,
   StartupTab,
   TableGroupBy,
   TableSortBy,
@@ -29,8 +30,20 @@ const VALID_GROUP_DIMS = new Set<string>(GROUP_DIMENSION_OPTIONS.map((o) => o.va
 const VALID_TABLE_GROUPS = new Set<string>([...VALID_GROUP_DIMS, 'none']);
 const VALID_DASHBOARD_SORTS = new Set<string>(DASHBOARD_SORT_OPTIONS.map((o) => o.value));
 const VALID_TABLE_SORTS = new Set<string>(TABLE_SORT_OPTIONS.map((o) => o.value));
+const VALID_SORT_DIRS = new Set<string>(['asc', 'desc']);
 const VALID_STATUSES = new Set<string>(STATUS_KEYS);
 const VALID_SCHEDULES = new Set<string>(SCHEDULE_STATUS_KEYS);
+
+const LEGACY_DASHBOARD_SORT_MAP: Record<string, { field: DashboardSortBy; dir: SortDirection }> = {
+  total_desc: { field: 'total', dir: 'desc' },
+  total_asc: { field: 'total', dir: 'asc' },
+  passRate_desc: { field: 'passRate', dir: 'desc' },
+  passRate_asc: { field: 'passRate', dir: 'asc' },
+  defect_desc: { field: 'defect', dir: 'desc' },
+  delayed_desc: { field: 'delayed', dir: 'desc' },
+  onTimeRate_asc: { field: 'onTimeRate', dir: 'asc' },
+  name_asc: { field: 'name', dir: 'asc' },
+};
 
 const toStringArray = (value: unknown): string[] =>
   Array.isArray(value) ? value.map(String).filter(Boolean) : [];
@@ -100,9 +113,20 @@ export const sanitizeAppSettings = (raw: unknown): AppSettings => {
     ? (r.dashboardGroupBy as GroupDimension)
     : DEFAULT_APP_SETTINGS.dashboardGroupBy;
 
-  const dashboardSort = VALID_DASHBOARD_SORTS.has(String(r.dashboardSort))
-    ? (r.dashboardSort as DashboardSortBy)
-    : DEFAULT_APP_SETTINGS.dashboardSort;
+  const rawDashboardSort = String(r.dashboardSort || '');
+  const legacyDashboardSort = LEGACY_DASHBOARD_SORT_MAP[rawDashboardSort];
+
+  const dashboardSort: DashboardSortBy = VALID_DASHBOARD_SORTS.has(rawDashboardSort)
+    ? (rawDashboardSort as DashboardSortBy)
+    : legacyDashboardSort
+      ? legacyDashboardSort.field
+      : DEFAULT_APP_SETTINGS.dashboardSort;
+
+  const dashboardSortDir: SortDirection = VALID_SORT_DIRS.has(String(r.dashboardSortDir))
+    ? (r.dashboardSortDir as SortDirection)
+    : legacyDashboardSort
+      ? legacyDashboardSort.dir
+      : DEFAULT_APP_SETTINGS.dashboardSortDir;
 
   const tableGroupBy = VALID_TABLE_GROUPS.has(String(r.tableGroupBy))
     ? (r.tableGroupBy as TableGroupBy)
@@ -111,6 +135,10 @@ export const sanitizeAppSettings = (raw: unknown): AppSettings => {
   const tableSortBy = VALID_TABLE_SORTS.has(String(r.tableSortBy))
     ? (r.tableSortBy as TableSortBy)
     : DEFAULT_APP_SETTINGS.tableSortBy;
+
+  const tableSortDir: SortDirection = VALID_SORT_DIRS.has(String(r.tableSortDir))
+    ? (r.tableSortDir as SortDirection)
+    : DEFAULT_APP_SETTINGS.tableSortDir;
 
   // Backward compatibility if legacy flat defaultFilter* keys were saved previously
   const hasLegacyFilters =
@@ -152,8 +180,10 @@ export const sanitizeAppSettings = (raw: unknown): AppSettings => {
     tabOrder: sanitizeTabOrder(r.tabOrder),
     dashboardGroupBy,
     dashboardSort,
+    dashboardSortDir,
     tableGroupBy,
     tableSortBy,
+    tableSortDir,
     defaultCollapsed: Boolean(r.defaultCollapsed),
     dashboardDefaultFilters,
     tableDefaultFilters,

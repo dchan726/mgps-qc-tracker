@@ -1,5 +1,11 @@
-import { getGasConfig, getStatusConfig, STATUS_MAP } from '../config/constants';
+import {
+  SCHEDULE_STATUS_MAP,
+  STATUS_MAP,
+  getGasConfig,
+  getStatusConfig,
+} from '../config/constants';
 import type { GroupDimension, QcStatus, TuItem } from '../types/qc';
+import { evaluateItemSchedule } from './schedule';
 
 /**
  * Safe sanitizer for data records (includes one-time CO2 classification fix).
@@ -164,9 +170,18 @@ export const getDimensionValue = (
   item: TuItem | null | undefined,
   dim: GroupDimension,
   withPrefix = false,
+  todayDateKey?: string,
 ): string => {
   if (!item) return '未分類';
-  if (dim === 'supply') return cleanSupplyZone(item.supply, item.tuNo);
+  if (dim === 'status') {
+    const val = getStatusConfig(item.status).label;
+    return withPrefix ? `狀態: ${val}` : val;
+  }
+  if (dim === 'schedule') {
+    const scheduleStatus = evaluateItemSchedule(item, todayDateKey).status;
+    const val = SCHEDULE_STATUS_MAP[scheduleStatus].label;
+    return withPrefix ? `完成時效: ${val}` : val;
+  }
   if (dim === 'tower') {
     const val = extractTower(item.supply, item.tuNo, item.floor, item.tower);
     return withPrefix ? `大樓/座: ${val}` : val;
@@ -175,13 +190,10 @@ export const getDimensionValue = (
     const val = extractFloor(item.floor, item.supply, item.tuNo);
     return withPrefix ? `樓層: ${val}` : val;
   }
+  if (dim === 'supply') return cleanSupplyZone(item.supply, item.tuNo);
   if (dim === 'gasType') {
     const val = getGasConfig(item.gasType).name;
     return withPrefix ? `氣體種類: ${val}` : val;
-  }
-  if (dim === 'status') {
-    const val = getStatusConfig(item.status).label;
-    return withPrefix ? `狀態: ${val}` : val;
   }
   return '未分類';
 };

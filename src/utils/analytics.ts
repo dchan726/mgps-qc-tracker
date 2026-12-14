@@ -1,14 +1,16 @@
-import { GAS_KEYS } from '../config/constants';
+import { GAS_KEYS, STATUS_KEYS } from '../config/constants';
 import type {
   DashboardSortBy,
   FilterCriteria,
   GroupAnalysisItem,
   GroupDimension,
   GroupingAnalysisResult,
+  MultiFilterValues,
   QcDailyCount,
   QcPerformanceRow,
   QcPerformanceSummary,
   QcStats,
+  SortDirection,
   TableGroupBy,
   TableSortBy,
   TuItem,
@@ -26,8 +28,10 @@ export const filterAndSortItems = (
   data: TuItem[],
   criteria: FilterCriteria,
   sortBy: TableSortBy,
+  sortDir: SortDirection = 'asc',
 ): TuItem[] => {
   const query = criteria.searchQuery.toLowerCase().trim();
+  const factor = sortDir === 'desc' ? -1 : 1;
 
   return data
     .filter((item) => {
@@ -77,15 +81,26 @@ export const filterAndSortItems = (
     })
     .sort((a, b) => {
       if (sortBy === 'tuNo') {
-        return String(a.tuNo || '').localeCompare(String(b.tuNo || ''), undefined, {
-          numeric: true,
-        });
+        return (
+          String(a.tuNo || '').localeCompare(String(b.tuNo || ''), undefined, {
+            numeric: true,
+          }) * factor
+        );
       }
       if (sortBy === 'supply') {
-        return cleanSupplyZone(a.supply, a.tuNo).localeCompare(cleanSupplyZone(b.supply, b.tuNo));
+        return (
+          cleanSupplyZone(a.supply, a.tuNo).localeCompare(
+            cleanSupplyZone(b.supply, b.tuNo),
+            undefined,
+            { numeric: true },
+          ) * factor
+        );
       }
       if (sortBy === 'status') {
-        return String(a.status || '').localeCompare(String(b.status || ''));
+        const idxA = STATUS_KEYS.indexOf(a.status);
+        const idxB = STATUS_KEYS.indexOf(b.status);
+        if (idxA !== idxB) return (idxA - idxB) * factor;
+        return String(a.status || '').localeCompare(String(b.status || '')) * factor;
       }
       return 0;
     });
@@ -94,6 +109,7 @@ export const filterAndSortItems = (
 export const groupItemsByDimension = (
   items: TuItem[],
   groupBy: TableGroupBy,
+  todayDateKey?: string,
 ): Record<string, TuItem[]> => {
   if (groupBy === 'none') {
     return { '所有檢測點位 (無分組)': items };
@@ -101,17 +117,33 @@ export const groupItemsByDimension = (
 
   const groups: Record<string, TuItem[]> = {};
   for (const item of items) {
-    const key = getDimensionValue(item, groupBy, true);
+    const key = getDimensionValue(item, groupBy, true, todayDateKey);
     if (!groups[key]) groups[key] = [];
     groups[key].push(item);
   }
   return groups;
 };
 
+const sortFloors = (floors: Iterable<string>): string[] =>
+  Array.from(floors).sort((a, b) => {
+    const diff = getFloorSortWeight(a) - getFloorSortWeight(b);
+    return diff !== 0 ? diff : a.localeCompare(b, undefined, { numeric: true });
+  });
+
+const sortGasCodes = (gasSet: Set<string>, fallbackAllWhenEmpty: boolean): string[] => {
+  if (gasSet.size === 0 && fallbackAllWhenEmpty) return [...GAS_KEYS];
+  const knownSet = new Set<string>(GAS_KEYS);
+  const extra = Array.from(gasSet)
+    .filter((g) => !knownSet.has(g))
+    .sort();
+  return [...GAS_KEYS.filter((g) => gasSet.has(g)), ...extra];
+};
+
 export const extractUniqueOptions = (data: TuItem[]) => {
   const supplySet = new Set<string>();
   const towerSet = new Set<string>();
   const floorSet = new Set<string>();
+  const gasSet = new Set<string>();
 
   for (const d of data) {
     if (!d) continue;
@@ -123,15 +155,114 @@ export const extractUniqueOptions = (data: TuItem[]) => {
 
     const fl = extractFloor(d.floor, d.supply, d.tuNo);
     if (fl) floorSet.add(fl);
+
+    if (d.gasType) gasSet.add(d.gasType);
   }
 
   return {
-    uniqueSupplies: Array.from(supplySet).sort(),
-    uniqueTowers: Array.from(towerSet).sort(),
-    uniqueFloors: Array.from(floorSet).sort((a, b) => {
-      const diff = getFloorSortWeight(a) - getFloorSortWeight(b);
-      return diff !== 0 ? diff : a.localeCompare(b, undefined, { numeric: true });
-    }),
+    uniqueSupplies: Array.from(supplySet).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true }),
+    ),
+    uniqueTowers: Array.from(towerSet).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true }),
+    ),
+    uniqueFloors: sortFloors(floorSet),
+    uniqueGases: sortGasCodes(gasSet, data.length === 0),
+  };
+};
+
+export interface CascadingFilterOptions {
+  uniqueTowers: string[];
+  uniqueFloors: string[];
+  uniqueSupplies: string[];
+  uniqueGases: string[];
+}
+
+/**
+ * Computes cascading filter options along the chain:
+ * Tower (大樓/座) -> Floor (樓層) -> AVSU (supply) -> Gas Type (氣體種類).
+ */
+export const computeCascadingFilterOptions = (
+  data: TuItem[],
+  filters: Pick<MultiFilterValues, 'tower' | 'floor' | 'supply'>,
+): CascadingFilterOptions => {
+  const towerSet = new Set<string>();
+  const floorSet = new Set<string>();
+  const supplySet = new Set<string>();
+  const gasSet = new Set<string>();
+
+  const hasTower = filters.tower.length > 0;
+  const hasFloor = filters.floor.length > 0;
+  const hasSupply = filters.supply.length > 0;
+
+  for (const d of data) {
+    if (!d) continue;
+    const tw = extractTower(d.supply, d.tuNo, d.floor, d.tower);
+    if (tw) towerSet.add(tw);
+
+    if (hasTower && !filters.tower.includes(tw)) continue;
+    const fl = extractFloor(d.floor, d.supply, d.tuNo);
+    if (fl) floorSet.add(fl);
+
+    if (hasFloor && !filters.floor.includes(fl)) continue;
+    const sup = cleanSupplyZone(d.supply, d.tuNo);
+    if (sup) supplySet.add(sup);
+
+    if (hasSupply && !filters.supply.includes(sup)) continue;
+    if (d.gasType) gasSet.add(d.gasType);
+  }
+
+  return {
+    uniqueTowers: Array.from(towerSet).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true }),
+    ),
+    uniqueFloors: sortFloors(floorSet),
+    uniqueSupplies: Array.from(supplySet).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true }),
+    ),
+    uniqueGases: sortGasCodes(gasSet, data.length === 0),
+  };
+};
+
+/**
+ * Prunes downstream cascading selections (floor -> supply -> gas) that are no longer
+ * valid after an upstream selection changes. Keeps selections intact when data is empty.
+ */
+export const pruneCascadingFilters = (
+  data: TuItem[],
+  filters: MultiFilterValues,
+): MultiFilterValues => {
+  if (data.length === 0) return filters;
+
+  const afterTower = computeCascadingFilterOptions(data, {
+    tower: filters.tower,
+    floor: [],
+    supply: [],
+  });
+  const validFloors = new Set(afterTower.uniqueFloors);
+  const nextFloor = filters.floor.filter((fl) => validFloors.has(fl));
+
+  const afterFloor = computeCascadingFilterOptions(data, {
+    tower: filters.tower,
+    floor: nextFloor,
+    supply: [],
+  });
+  const validSupplies = new Set(afterFloor.uniqueSupplies);
+  const nextSupply = filters.supply.filter((sup) => validSupplies.has(sup));
+
+  const afterSupply = computeCascadingFilterOptions(data, {
+    tower: filters.tower,
+    floor: nextFloor,
+    supply: nextSupply,
+  });
+  const validGases = new Set(afterSupply.uniqueGases);
+  const nextGas = filters.gas.filter((g) => validGases.has(g));
+
+  return {
+    ...filters,
+    floor: nextFloor,
+    supply: nextSupply,
+    gas: nextGas,
   };
 };
 
@@ -150,6 +281,7 @@ export const computeGroupingAnalysis = (
   items: TuItem[],
   dashboardGroupBy: GroupDimension,
   dashboardSort: DashboardSortBy,
+  dashboardSortDir: SortDirection = 'desc',
   todayDateKey?: string,
 ): GroupingAnalysisResult => {
   if (items.length === 0) {
@@ -178,11 +310,15 @@ export const computeGroupingAnalysis = (
   const groupsMap: Record<string, RawGroup> = {};
 
   for (const item of items) {
-    const key = getDimensionValue(item, dashboardGroupBy, false);
+    const key = getDimensionValue(item, dashboardGroupBy, false, todayDateKey);
 
     if (!groupsMap[key]) {
       const rawField =
-        dashboardGroupBy in item ? String(item[dashboardGroupBy as keyof TuItem] || key) : key;
+        dashboardGroupBy === 'schedule'
+          ? evaluateItemSchedule(item, todayDateKey).status
+          : dashboardGroupBy in item
+            ? String(item[dashboardGroupBy as keyof TuItem] || key)
+            : key;
       groupsMap[key] = {
         name: key,
         rawKey: rawField,
@@ -218,25 +354,34 @@ export const computeGroupingAnalysis = (
     pendingRate: g.total > 0 ? Math.round((g.pending / g.total) * 100) : 0,
   }));
 
+  const factor = dashboardSortDir === 'asc' ? 1 : -1;
+
   groupsList.sort((a, b) => {
-    if (dashboardSort === 'total_desc') return b.total - a.total;
-    if (dashboardSort === 'total_asc') return a.total - b.total;
-    if (dashboardSort === 'passRate_desc') return b.passRate - a.passRate;
-    if (dashboardSort === 'passRate_asc') return a.passRate - b.passRate;
-    if (dashboardSort === 'defect_desc') return b.defect - a.defect;
-    if (dashboardSort === 'delayed_desc') {
-      if (b.delayed !== a.delayed) return b.delayed - a.delayed;
-      return b.maxDelayDays - a.maxDelayDays;
+    if (dashboardSort === 'total') return (a.total - b.total) * factor;
+    if (dashboardSort === 'passRate') return (a.passRate - b.passRate) * factor;
+    if (dashboardSort === 'defect') return (a.defect - b.defect) * factor;
+    if (dashboardSort === 'delayed') {
+      if (a.delayed !== b.delayed) return (a.delayed - b.delayed) * factor;
+      return (a.maxDelayDays - b.maxDelayDays) * factor;
     }
-    if (dashboardSort === 'onTimeRate_asc') {
-      const ra = a.onTimeRate === null ? 999 : a.onTimeRate;
-      const rb = b.onTimeRate === null ? 999 : b.onTimeRate;
-      return ra - rb;
+    if (dashboardSort === 'onTimeRate') {
+      if (a.onTimeRate === null && b.onTimeRate === null) return 0;
+      if (a.onTimeRate === null) return 1;
+      if (b.onTimeRate === null) return -1;
+      return (a.onTimeRate - b.onTimeRate) * factor;
     }
-    if (dashboardSort === 'name_asc') {
-      return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hant');
+    if (dashboardSort === 'name') {
+      if (dashboardGroupBy === 'floor') {
+        const diff = getFloorSortWeight(a.name) - getFloorSortWeight(b.name);
+        if (diff !== 0) return diff * factor;
+      }
+      return (
+        String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hant', {
+          numeric: true,
+        }) * factor
+      );
     }
-    return b.total - a.total;
+    return (a.total - b.total) * factor;
   });
 
   const topGroup = [...groupsList].sort((a, b) => b.passRate - a.passRate)[0] || null;

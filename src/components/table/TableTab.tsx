@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ClipboardPlus, Search, SearchX, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ClipboardPlus, Search, SearchX, X } from 'lucide-react';
 import {
   DEFAULT_GROUP_LIMIT,
   GROUP_DIMENSION_OPTIONS,
   TABLE_SORT_OPTIONS,
+  getTableSortDirectionLabel,
 } from '../../config/constants';
 import type {
   HandoverMessage,
   QcStatus,
+  SortDirection,
   TableGroupBy,
   TableSortBy,
   TuItem,
@@ -29,6 +31,8 @@ interface TableTabProps {
   onGroupByChange: (g: TableGroupBy) => void;
   sortBy: TableSortBy;
   onSortByChange: (s: TableSortBy) => void;
+  sortDir: SortDirection;
+  onSortDirChange: (d: SortDirection) => void;
   defaultCollapsed: boolean;
   settingsVersion: number;
   role: UserRole;
@@ -68,6 +72,8 @@ export function TableTab({
   onGroupByChange,
   sortBy,
   onSortByChange,
+  sortDir,
+  onSortDirChange,
   defaultCollapsed,
   settingsVersion,
   role,
@@ -228,6 +234,19 @@ export function TableTab({
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                onClick={() => onSortDirChange(sortDir === 'asc' ? 'desc' : 'asc')}
+                title="切換排序方向"
+                className="inline-flex items-center space-x-1 bg-white hover:bg-slate-100 border border-slate-300 rounded-md text-xs px-2 py-1 font-medium text-slate-700 transition whitespace-nowrap"
+              >
+                {sortDir === 'desc' ? (
+                  <ArrowDown className="w-3.5 h-3.5 text-sky-600" />
+                ) : (
+                  <ArrowUp className="w-3.5 h-3.5 text-sky-600" />
+                )}
+                <span>{getTableSortDirectionLabel(sortBy, sortDir)}</span>
+              </button>
             </div>
           </div>
         </div>

@@ -1,7 +1,16 @@
-import { AlertCircle, ArrowRight, Database, LayoutGrid, SearchX } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  Database,
+  LayoutGrid,
+  SearchX,
+} from 'lucide-react';
 import {
   DASHBOARD_SORT_OPTIONS,
   GROUP_DIMENSION_OPTIONS,
+  getDashboardSortDirectionLabel,
   getGasConfig,
 } from '../../config/constants';
 import type {
@@ -9,6 +18,7 @@ import type {
   GroupAnalysisItem,
   GroupDimension,
   GroupingAnalysisResult,
+  SortDirection,
 } from '../../types/qc';
 import { MultiFilterBar, type MultiFilterBarProps } from '../MultiFilterBar';
 
@@ -17,6 +27,8 @@ interface DashboardTabProps {
   onGroupByChange: (dim: GroupDimension) => void;
   dashboardSort: DashboardSortBy;
   onSortChange: (sort: DashboardSortBy) => void;
+  dashboardSortDir: SortDirection;
+  onSortDirChange: (dir: SortDirection) => void;
   groupingAnalysis: GroupingAnalysisResult;
   onInspectGroup: (group: GroupAnalysisItem) => void;
   hasAnyData: boolean;
@@ -28,6 +40,8 @@ export function DashboardTab({
   onGroupByChange,
   dashboardSort,
   onSortChange,
+  dashboardSortDir,
+  onSortDirChange,
   groupingAnalysis,
   onInspectGroup,
   hasAnyData,
@@ -63,7 +77,7 @@ export function DashboardTab({
             </div>
 
             {/* Sorting Switcher */}
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center space-x-1.5">
               <span className="text-xs font-medium text-slate-500 whitespace-nowrap">排序:</span>
               <select
                 value={dashboardSort}
@@ -76,6 +90,19 @@ export function DashboardTab({
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                onClick={() => onSortDirChange(dashboardSortDir === 'desc' ? 'asc' : 'desc')}
+                title="切換排序方向"
+                className="inline-flex items-center space-x-1 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg text-xs px-2.5 py-1.5 font-medium text-slate-700 transition whitespace-nowrap"
+              >
+                {dashboardSortDir === 'desc' ? (
+                  <ArrowDown className="w-3.5 h-3.5 text-sky-600" />
+                ) : (
+                  <ArrowUp className="w-3.5 h-3.5 text-sky-600" />
+                )}
+                <span>{getDashboardSortDirectionLabel(dashboardSort, dashboardSortDir)}</span>
+              </button>
             </div>
           </div>
         </div>

@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { TuItem } from '../types/qc';
 import {
+  computeCascadingFilterOptions,
   computeGroupingAnalysis,
   computeQcPerformanceStats,
   computeStats,
   extractUniqueOptions,
   filterAndSortItems,
   groupItemsByDimension,
+  pruneCascadingFilters,
 } from '../utils/analytics';
 
 const makeItem = (overrides: Partial<TuItem>): TuItem => ({
@@ -99,15 +101,164 @@ describe('analytics', () => {
     });
   });
 
-  it('computes grouping analysis with topGroup, defectGroup, and sorting', () => {
-    const analysis = computeGroupingAnalysis(SAMPLE_ITEMS, 'supply', 'defect_desc');
-    expect(analysis.totalGroups).toBe(2);
-    expect(analysis.groups[0].name).toBe('T5/7F/AVSU701');
-    expect(analysis.groups[0].defect).toBe(1);
-    expect(analysis.defectGroup?.name).toBe('T5/7F/AVSU701');
-    expect(analysis.pendingGroup?.name).toBe('T4/4F/AVSU401');
-    expect(analysis.pendingGroup?.pendingRate).toBe(50);
-    expect(analysis.avgPassRate).toBe(50);
+  it('computes grouping analysis with topGroup, defectGroup, and bidirectional sorting', () => {
+    const analysisDesc = computeGroupingAnalysis(SAMPLE_ITEMS, 'supply', 'defect', 'desc');
+    expect(analysisDesc.totalGroups).toBe(2);
+    expect(analysisDesc.groups[0].name).toBe('T5/7F/AVSU701');
+    expect(analysisDesc.groups[0].defect).toBe(1);
+    expect(analysisDesc.defectGroup?.name).toBe('T5/7F/AVSU701');
+    expect(analysisDesc.pendingGroup?.name).toBe('T4/4F/AVSU401');
+    expect(analysisDesc.pendingGroup?.pendingRate).toBe(50);
+    expect(analysisDesc.avgPassRate).toBe(50);
+
+    const analysisAsc = computeGroupingAnalysis(SAMPLE_ITEMS, 'supply', 'defect', 'asc');
+    expect(analysisAsc.groups[0].name).toBe('T4/4F/AVSU401');
+    expect(analysisAsc.groups[1].name).toBe('T5/7F/AVSU701');
+
+    // Natural floor sorting for name asc/desc
+    const floorAsc = computeGroupingAnalysis(SAMPLE_ITEMS, 'floor', 'name', 'asc');
+    expect(floorAsc.groups.map((g) => g.name)).toEqual(['4/F', '7/F']);
+    const floorDesc = computeGroupingAnalysis(SAMPLE_ITEMS, 'floor', 'name', 'desc');
+    expect(floorDesc.groups.map((g) => g.name)).toEqual(['7/F', '4/F']);
+  });
+
+  it('supports bidirectional sorting in table view (tuNo, supply, status)', () => {
+    const baseCriteria = {
+      searchQuery: '',
+      filterGas: [],
+      filterStatus: [],
+      filterSupply: [],
+      filterTower: [],
+      filterFloor: [],
+    };
+    const tuDesc = filterAndSortItems(SAMPLE_ITEMS, baseCriteria, 'tuNo', 'desc');
+    expect(tuDesc[0].tuNo).toBe('T5/7F/AVSU701/TU/VAC/01');
+    expect(tuDesc[tuDesc.length - 1].tuNo).toBe('T4/4F/AVSU401/TU/MA4/01');
+
+    const statusAsc = filterAndSortItems(SAMPLE_ITEMS, baseCriteria, 'status', 'asc');
+    expect(statusAsc.map((i) => i.status)).toEqual(['Pending', 'Completed', 'Completed', 'Defect']);
+    const statusDesc = filterAndSortItems(SAMPLE_ITEMS, baseCriteria, 'status', 'desc');
+    expect(statusDesc.map((i) => i.status)).toEqual(['Defect', 'Completed', 'Completed', 'Pending']);
+  });
+
+  it('groups by schedule status for both Dashboard and Table views and keeps null onTimeRate last', () => {
+    const scheduledItems: TuItem[] = [
+      makeItem({
+        id: 's1',
+        tuNo: 'T5/7F/AVSU701/TU/OXY/01',
+        status: 'Completed',
+        targetDate: '2026-12-10',
+        inspectedAt: '2026-12-09T08:00:00.000Z', // on_time
+      }),
+      makeItem({
+        id: 's2',
+        tuNo: 'T5/7F/AVSU701/TU/OXY/02',
+        status: 'Pending',
+        targetDate: '2026-12-05', // delayed (overdue unfinished)
+      }),
+      makeItem({
+        id: 's3',
+        tuNo: 'T4/4F/AVSU401/TU/MA4/01',
+        supply: 'T4/4F/AVSU 401',
+        floor: '4/F',
+        status: 'Pending',
+        targetDate: '2026-12-20', // upcoming
+      }),
+      makeItem({
+        id: 's4',
+        tuNo: 'T4/4F/AVSU401/TU/MA4/02',
+        supply: 'T4/4F/AVSU 401',
+        floor: '4/F',
+        status: 'Pending',
+        targetDate: '', // none
+      }),
+    ];
+
+    const groupedTable = groupItemsByDimension(scheduledItems, 'schedule', '2026-12-10');
+    expect(Object.keys(groupedTable)).toEqual([
+      '完成時效: 準時',
+      '完成時效: 延誤',
+      '完成時效: 未到期',
+      '完成時效: 未設定日期',
+    ]);
+
+    const analysisDesc = computeGroupingAnalysis(
+      scheduledItems,
+      'schedule',
+      'onTimeRate',
+      'desc',
+      '2026-12-10',
+    );
+    expect(analysisDesc.groups.map((g) => g.name)).toEqual(['準時', '延誤', '未到期', '未設定日期']);
+
+    const analysisAsc = computeGroupingAnalysis(
+      scheduledItems,
+      'schedule',
+      'onTimeRate',
+      'asc',
+      '2026-12-10',
+    );
+    expect(analysisAsc.groups.map((g) => g.name)).toEqual(['延誤', '準時', '未到期', '未設定日期']);
+  });
+
+  it('narrows cascading filter options (Tower -> Floor -> AVSU -> Gas) and prunes invalid downstream selections', () => {
+    const items: TuItem[] = [
+      ...SAMPLE_ITEMS,
+      makeItem({
+        id: '5',
+        tuNo: 'T5/8F/AVSU801/TU/CO2/01',
+        supply: 'T5/8F/AVSU 801',
+        gasType: 'CO2',
+        floor: '8/F',
+      }),
+    ];
+
+    // No filter selected -> all options available
+    const allOpts = computeCascadingFilterOptions(items, { tower: [], floor: [], supply: [] });
+    expect(allOpts.uniqueTowers).toEqual(['T4', 'T5']);
+    expect(allOpts.uniqueFloors).toEqual(['4/F', '7/F', '8/F']);
+    expect(allOpts.uniqueGases).toEqual(['OXY', 'VAC', 'MA4', 'CO2']);
+
+    // Selecting Tower T5 narrows floors to 7/F & 8/F, supplies to T5 ones, gases to OXY/VAC/CO2
+    const t5Opts = computeCascadingFilterOptions(items, { tower: ['T5'], floor: [], supply: [] });
+    expect(t5Opts.uniqueFloors).toEqual(['7/F', '8/F']);
+    expect(t5Opts.uniqueSupplies).toEqual(['T5/7F/AVSU701', 'T5/8F/AVSU801']);
+    expect(t5Opts.uniqueGases).toEqual(['OXY', 'VAC', 'CO2']);
+
+    // Selecting Floor 7/F narrows AVSU to AVSU701 and Gas to OXY/VAC
+    const t5f7Opts = computeCascadingFilterOptions(items, {
+      tower: ['T5'],
+      floor: ['7/F'],
+      supply: [],
+    });
+    expect(t5f7Opts.uniqueSupplies).toEqual(['T5/7F/AVSU701']);
+    expect(t5f7Opts.uniqueGases).toEqual(['OXY', 'VAC']);
+
+    // Selecting AVSU801 narrows Gas to CO2 only
+    const avsu801Opts = computeCascadingFilterOptions(items, {
+      tower: ['T5'],
+      floor: ['8/F'],
+      supply: ['T5/8F/AVSU801'],
+    });
+    expect(avsu801Opts.uniqueGases).toEqual(['CO2']);
+
+    // Switching Tower from T5 to T4 prunes invalid downstream floor/supply/gas selections
+    const pruned = pruneCascadingFilters(items, {
+      status: ['Completed'],
+      schedule: ['on_time'],
+      tower: ['T4'],
+      floor: ['7/F', '4/F'],
+      supply: ['T5/7F/AVSU701', 'T4/4F/AVSU401'],
+      gas: ['OXY', 'MA4'],
+    });
+    expect(pruned).toEqual({
+      status: ['Completed'],
+      schedule: ['on_time'],
+      tower: ['T4'],
+      floor: ['4/F'],
+      supply: ['T4/4F/AVSU401'],
+      gas: ['MA4'],
+    });
   });
 
   it('groups items cleanly for Table view and extracts unique filter options', () => {

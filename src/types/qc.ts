@@ -5,18 +5,18 @@ export type QcStatus = 'Pending' | 'Completed' | 'Defect';
 
 export type ScheduleStatus = 'on_time' | 'delayed' | 'upcoming' | 'none';
 
-export type GroupDimension = 'supply' | 'tower' | 'floor' | 'gasType' | 'status';
+export type GroupDimension = 'status' | 'schedule' | 'tower' | 'floor' | 'supply' | 'gasType';
 export type TableGroupBy = GroupDimension | 'none';
 
+export type SortDirection = 'asc' | 'desc';
+
 export type DashboardSortBy =
-  | 'total_desc'
-  | 'total_asc'
-  | 'passRate_desc'
-  | 'passRate_asc'
-  | 'defect_desc'
-  | 'delayed_desc'
-  | 'onTimeRate_asc'
-  | 'name_asc';
+  | 'total'
+  | 'passRate'
+  | 'defect'
+  | 'delayed'
+  | 'onTimeRate'
+  | 'name';
 
 export type TableSortBy = 'tuNo' | 'supply' | 'status';
 
@@ -174,8 +174,10 @@ export interface AppSettings {
   tabOrder: ActiveTab[];
   dashboardGroupBy: GroupDimension;
   dashboardSort: DashboardSortBy;
+  dashboardSortDir: SortDirection;
   tableGroupBy: TableGroupBy;
   tableSortBy: TableSortBy;
+  tableSortDir: SortDirection;
   defaultCollapsed: boolean;
   dashboardDefaultFilters: MultiFilterValues;
   tableDefaultFilters: MultiFilterValues;

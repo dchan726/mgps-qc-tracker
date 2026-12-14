@@ -8,13 +8,15 @@ describe('settings', () => {
     expect(sanitizeAppSettings('corrupted')).toEqual(DEFAULT_APP_SETTINGS);
   });
 
-  it('preserves valid custom settings including startup tab and split filter groups', () => {
+  it('preserves valid custom settings including startup tab, sort directions, and split filter groups', () => {
     const result = sanitizeAppSettings({
       defaultTab: 'table',
-      dashboardGroupBy: 'floor',
-      dashboardSort: 'passRate_asc',
+      dashboardGroupBy: 'schedule',
+      dashboardSort: 'passRate',
+      dashboardSortDir: 'asc',
       tableGroupBy: 'none',
       tableSortBy: 'status',
+      tableSortDir: 'desc',
       defaultCollapsed: true,
       dashboardDefaultFilters: {
         gas: ['OXY'],
@@ -35,10 +37,12 @@ describe('settings', () => {
     expect(result).toEqual({
       defaultTab: 'table',
       tabOrder: DEFAULT_TAB_ORDER,
-      dashboardGroupBy: 'floor',
-      dashboardSort: 'passRate_asc',
+      dashboardGroupBy: 'schedule',
+      dashboardSort: 'passRate',
+      dashboardSortDir: 'asc',
       tableGroupBy: 'none',
       tableSortBy: 'status',
+      tableSortDir: 'desc',
       defaultCollapsed: true,
       dashboardDefaultFilters: {
         gas: ['OXY'],
@@ -57,6 +61,20 @@ describe('settings', () => {
         floor: ['4/F'],
       },
     });
+  });
+
+  it('migrates legacy combined dashboardSort keys into field + direction', () => {
+    const passAsc = sanitizeAppSettings({ dashboardSort: 'passRate_asc' });
+    expect(passAsc.dashboardSort).toBe('passRate');
+    expect(passAsc.dashboardSortDir).toBe('asc');
+
+    const nameAsc = sanitizeAppSettings({ dashboardSort: 'name_asc' });
+    expect(nameAsc.dashboardSort).toBe('name');
+    expect(nameAsc.dashboardSortDir).toBe('asc');
+
+    const defectDesc = sanitizeAppSettings({ dashboardSort: 'defect_desc' });
+    expect(defectDesc.dashboardSort).toBe('defect');
+    expect(defectDesc.dashboardSortDir).toBe('desc');
   });
 
   it('migrates legacy flat defaultFilter* fields into both dashboard and table filters', () => {

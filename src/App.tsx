@@ -22,6 +22,8 @@ import {
   DEFAULT_APP_SETTINGS,
   EMPTY_MULTI_FILTERS,
   INITIAL_NEW_TU_FORM,
+  SCHEDULE_STATUS_KEYS,
+  SCHEDULE_STATUS_MAP,
   STATUS_KEYS,
   STATUS_MAP,
   getStatusConfig,
@@ -47,6 +49,7 @@ import type {
   PendingRestore,
   QcStatus,
   ScheduleStatus,
+  SortDirection,
   TableGroupBy,
   TableSortBy,
   ToastNotification,
@@ -54,11 +57,13 @@ import type {
   UserRole,
 } from './types/qc';
 import {
+  computeCascadingFilterOptions,
   computeGroupingAnalysis,
   computeStats,
   extractUniqueOptions,
   filterAndSortItems,
   groupItemsByDimension,
+  pruneCascadingFilters,
 } from './utils/analytics';
 import {
   exportBackupToJson,
@@ -157,6 +162,9 @@ export function App() {
     () => settings.dashboardGroupBy,
   );
   const [dashboardSort, setDashboardSort] = useState<DashboardSortBy>(() => settings.dashboardSort);
+  const [dashboardSortDir, setDashboardSortDir] = useState<SortDirection>(
+    () => settings.dashboardSortDir,
+  );
   const [searchQuery, setSearchQuery] = useState('');
 
   const [dashboardFilters, setDashboardFilters] = useState<MultiFilterValues>(() =>
@@ -168,6 +176,7 @@ export function App() {
 
   const [groupBy, setGroupBy] = useState<TableGroupBy>(() => settings.tableGroupBy);
   const [sortBy, setSortBy] = useState<TableSortBy>(() => settings.tableSortBy);
+  const [tableSortDir, setTableSortDir] = useState<SortDirection>(() => settings.tableSortDir);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   // PDF Parsing & Preview States
@@ -189,8 +198,10 @@ export function App() {
   const applySettingsToView = useCallback((next: AppSettings) => {
     setDashboardGroupBy(next.dashboardGroupBy);
     setDashboardSort(next.dashboardSort);
+    setDashboardSortDir(next.dashboardSortDir);
     setGroupBy(next.tableGroupBy);
     setSortBy(next.tableSortBy);
+    setTableSortDir(next.tableSortDir);
     setDashboardFilters(cloneMultiFilters(next.dashboardDefaultFilters));
     setTableFilters(cloneMultiFilters(next.tableDefaultFilters));
     setSearchQuery('');
@@ -264,8 +275,9 @@ export function App() {
           filterFloor: tableFilters.floor,
         },
         sortBy,
+        tableSortDir,
       ),
-    [data, searchQuery, tableFilters, sortBy],
+    [data, searchQuery, tableFilters, sortBy, tableSortDir],
   );
 
   const groupedData = useMemo(
@@ -288,13 +300,28 @@ export function App() {
     [data],
   );
 
+  const dashboardCascadingOptions = useMemo(
+    () => computeCascadingFilterOptions(data, dashboardFilters),
+    [data, dashboardFilters],
+  );
+  const tableCascadingOptions = useMemo(
+    () => computeCascadingFilterOptions(data, tableFilters),
+    [data, tableFilters],
+  );
+
   const existingItemIds = useMemo(() => new Set(data.map((item) => item.id)), [data]);
 
   const stats = useMemo(() => computeStats(dashboardFilteredData), [dashboardFilteredData]);
 
   const groupingAnalysis = useMemo(
-    () => computeGroupingAnalysis(dashboardFilteredData, dashboardGroupBy, dashboardSort),
-    [dashboardFilteredData, dashboardGroupBy, dashboardSort],
+    () =>
+      computeGroupingAnalysis(
+        dashboardFilteredData,
+        dashboardGroupBy,
+        dashboardSort,
+        dashboardSortDir,
+      ),
+    [dashboardFilteredData, dashboardGroupBy, dashboardSort, dashboardSortDir],
   );
 
   // Handlers
@@ -306,6 +333,10 @@ export function App() {
     else if (dashboardGroupBy === 'gasType') nextTableFilters.gas = Array.from(group.gases);
     else if (dashboardGroupBy === 'status') {
       nextTableFilters.status = STATUS_KEYS.filter((k) => STATUS_MAP[k].label === group.name);
+    } else if (dashboardGroupBy === 'schedule') {
+      nextTableFilters.schedule = SCHEDULE_STATUS_KEYS.filter(
+        (k) => SCHEDULE_STATUS_MAP[k].label === group.name,
+      );
     }
     setTableFilters(nextTableFilters);
     setSearchQuery('');
@@ -737,6 +768,7 @@ export function App() {
   const buildFilterBarProps = (
     filters: MultiFilterValues,
     setFilters: React.Dispatch<React.SetStateAction<MultiFilterValues>>,
+    cascadingOptions: ReturnType<typeof computeCascadingFilterOptions>,
     extraReset?: () => void,
     hasExtraActiveFilter = false,
   ): MultiFilterBarProps => ({
@@ -752,28 +784,37 @@ export function App() {
       setFilters((f) => ({ ...f, schedule: toggleItemInList<ScheduleStatus>(f.schedule, v) })),
     onClearSchedule: () => setFilters((f) => ({ ...f, schedule: [] })),
     filterSupply: filters.supply,
-    onToggleSupply: (v) => setFilters((f) => ({ ...f, supply: toggleItemInList(f.supply, v) })),
-    onClearSupply: () => setFilters((f) => ({ ...f, supply: [] })),
+    onToggleSupply: (v) =>
+      setFilters((f) => pruneCascadingFilters(data, { ...f, supply: toggleItemInList(f.supply, v) })),
+    onClearSupply: () => setFilters((f) => pruneCascadingFilters(data, { ...f, supply: [] })),
     filterTower: filters.tower,
-    onToggleTower: (v) => setFilters((f) => ({ ...f, tower: toggleItemInList(f.tower, v) })),
-    onClearTower: () => setFilters((f) => ({ ...f, tower: [] })),
+    onToggleTower: (v) =>
+      setFilters((f) => pruneCascadingFilters(data, { ...f, tower: toggleItemInList(f.tower, v) })),
+    onClearTower: () => setFilters((f) => pruneCascadingFilters(data, { ...f, tower: [] })),
     filterFloor: filters.floor,
-    onToggleFloor: (v) => setFilters((f) => ({ ...f, floor: toggleItemInList(f.floor, v) })),
-    onClearFloor: () => setFilters((f) => ({ ...f, floor: [] })),
+    onToggleFloor: (v) =>
+      setFilters((f) => pruneCascadingFilters(data, { ...f, floor: toggleItemInList(f.floor, v) })),
+    onClearFloor: () => setFilters((f) => pruneCascadingFilters(data, { ...f, floor: [] })),
     onResetAllFilters: () => {
       setFilters(cloneMultiFilters(EMPTY_MULTI_FILTERS));
       if (extraReset) extraReset();
     },
     hasExtraActiveFilter,
-    uniqueSupplies,
-    uniqueTowers,
-    uniqueFloors,
+    uniqueSupplies: cascadingOptions.uniqueSupplies,
+    uniqueTowers: cascadingOptions.uniqueTowers,
+    uniqueFloors: cascadingOptions.uniqueFloors,
+    uniqueGases: cascadingOptions.uniqueGases,
   });
 
-  const dashboardFilterBarProps = buildFilterBarProps(dashboardFilters, setDashboardFilters);
+  const dashboardFilterBarProps = buildFilterBarProps(
+    dashboardFilters,
+    setDashboardFilters,
+    dashboardCascadingOptions,
+  );
   const tableFilterBarProps = buildFilterBarProps(
     tableFilters,
     setTableFilters,
+    tableCascadingOptions,
     () => setSearchQuery(''),
     searchQuery.trim().length > 0,
   );
@@ -872,6 +913,8 @@ export function App() {
             onGroupByChange={setDashboardGroupBy}
             dashboardSort={dashboardSort}
             onSortChange={setDashboardSort}
+            dashboardSortDir={dashboardSortDir}
+            onSortDirChange={setDashboardSortDir}
             groupingAnalysis={groupingAnalysis}
             onInspectGroup={handleInspectGroup}
             hasAnyData={data.length > 0}
@@ -887,6 +930,8 @@ export function App() {
             onGroupByChange={setGroupBy}
             sortBy={sortBy}
             onSortByChange={setSortBy}
+            sortDir={tableSortDir}
+            onSortDirChange={setTableSortDir}
             defaultCollapsed={settings.defaultCollapsed}
             settingsVersion={settingsVersion}
             role={role}
@@ -978,12 +1023,9 @@ export function App() {
           <SettingsTab
             settings={settings}
             permissions={permissions}
-            itemCount={data.length}
+            data={data}
             qcInspectors={qcInspectors}
             quickRemarks={quickRemarks}
-            uniqueSupplies={uniqueSupplies}
-            uniqueTowers={uniqueTowers}
-            uniqueFloors={uniqueFloors}
             onSaveSettings={handleSaveSettings}
             onResetDefaults={handleResetDefaultSettings}
             onSaveInspectors={handleSaveInspectors}

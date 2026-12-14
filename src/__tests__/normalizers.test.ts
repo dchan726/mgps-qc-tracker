@@ -139,6 +139,17 @@ describe('normalizers', () => {
       expect(getDimensionValue(item, 'tower', true)).toBe('大樓/座: T5');
       expect(getDimensionValue(item, 'floor', true)).toBe('樓層: 7/F');
       expect(getDimensionValue(item, 'status', false)).toBe('已合格完成');
+      expect(getDimensionValue(item, 'schedule', false, '2026-12-10')).toBe('未設定日期');
+      expect(getDimensionValue(item, 'schedule', true, '2026-12-10')).toBe('完成時效: 未設定日期');
+
+      const onTimeItem = sanitizeItem({
+        tuNo: 'T5/7F/AVSU701/TU/OXY/02',
+        status: 'Completed',
+        targetDate: '2026-12-10',
+        inspectedAt: '2026-12-09T10:00:00.000Z',
+      })!;
+      expect(getDimensionValue(onTimeItem, 'schedule', false, '2026-12-10')).toBe('準時');
+      expect(getDimensionValue(onTimeItem, 'schedule', true, '2026-12-10')).toBe('完成時效: 準時');
     });
   });
 

@@ -21,6 +21,8 @@ import {
   GROUP_DIMENSION_OPTIONS,
   TAB_LABEL_MAP,
   TABLE_SORT_OPTIONS,
+  getDashboardSortDirectionLabel,
+  getTableSortDirectionLabel,
 } from '../../config/constants';
 import type {
   AppSettings,
@@ -32,19 +34,18 @@ import type {
   ScheduleStatus,
   TableGroupBy,
   TableSortBy,
+  TuItem,
 } from '../../types/qc';
+import { computeCascadingFilterOptions, pruneCascadingFilters } from '../../utils/analytics';
 import { cloneAppSettings, cloneMultiFilters } from '../../utils/settings';
 import { MultiFilterBar } from '../MultiFilterBar';
 
 interface SettingsTabProps {
   settings: AppSettings;
   permissions: RolePermissions;
-  itemCount: number;
+  data: TuItem[];
   qcInspectors: string[];
   quickRemarks: string[];
-  uniqueSupplies: string[];
-  uniqueTowers: string[];
-  uniqueFloors: string[];
   onSaveSettings: (next: AppSettings) => void;
   onResetDefaults: () => void;
   onSaveInspectors: (names: string[]) => Promise<void>;
@@ -55,12 +56,9 @@ interface SettingsTabProps {
 export function SettingsTab({
   settings,
   permissions,
-  itemCount,
+  data,
   qcInspectors,
   quickRemarks,
-  uniqueSupplies,
-  uniqueTowers,
-  uniqueFloors,
   onSaveSettings,
   onResetDefaults,
   onSaveInspectors,
@@ -148,9 +146,11 @@ export function SettingsTab({
     key: 'dashboardDefaultFilters' | 'tableDefaultFilters',
   ) => {
     const filters = draft[key];
-    const supplyOptions = Array.from(new Set([...uniqueSupplies, ...filters.supply])).sort();
-    const towerOptions = Array.from(new Set([...uniqueTowers, ...filters.tower])).sort();
-    const floorOptions = Array.from(new Set([...uniqueFloors, ...filters.floor]));
+    const cascading = computeCascadingFilterOptions(data, filters);
+    const towerOptions = Array.from(new Set([...cascading.uniqueTowers, ...filters.tower]));
+    const floorOptions = Array.from(new Set([...cascading.uniqueFloors, ...filters.floor]));
+    const supplyOptions = Array.from(new Set([...cascading.uniqueSupplies, ...filters.supply]));
+    const gasOptions = Array.from(new Set([...cascading.uniqueGases, ...filters.gas]));
 
     return (
       <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
@@ -176,25 +176,38 @@ export function SettingsTab({
           onClearSchedule={() => updateFilterGroup(key, (f) => ({ ...f, schedule: [] }))}
           filterSupply={filters.supply}
           onToggleSupply={(v) =>
-            updateFilterGroup(key, (f) => ({ ...f, supply: toggleItem(f.supply, v) }))
+            updateFilterGroup(key, (f) =>
+              pruneCascadingFilters(data, { ...f, supply: toggleItem(f.supply, v) }),
+            )
           }
-          onClearSupply={() => updateFilterGroup(key, (f) => ({ ...f, supply: [] }))}
+          onClearSupply={() =>
+            updateFilterGroup(key, (f) => pruneCascadingFilters(data, { ...f, supply: [] }))
+          }
           filterTower={filters.tower}
           onToggleTower={(v) =>
-            updateFilterGroup(key, (f) => ({ ...f, tower: toggleItem(f.tower, v) }))
+            updateFilterGroup(key, (f) =>
+              pruneCascadingFilters(data, { ...f, tower: toggleItem(f.tower, v) }),
+            )
           }
-          onClearTower={() => updateFilterGroup(key, (f) => ({ ...f, tower: [] }))}
+          onClearTower={() =>
+            updateFilterGroup(key, (f) => pruneCascadingFilters(data, { ...f, tower: [] }))
+          }
           filterFloor={filters.floor}
           onToggleFloor={(v) =>
-            updateFilterGroup(key, (f) => ({ ...f, floor: toggleItem(f.floor, v) }))
+            updateFilterGroup(key, (f) =>
+              pruneCascadingFilters(data, { ...f, floor: toggleItem(f.floor, v) }),
+            )
           }
-          onClearFloor={() => updateFilterGroup(key, (f) => ({ ...f, floor: [] }))}
+          onClearFloor={() =>
+            updateFilterGroup(key, (f) => pruneCascadingFilters(data, { ...f, floor: [] }))
+          }
           onResetAllFilters={() =>
             updateFilterGroup(key, () => cloneMultiFilters(EMPTY_MULTI_FILTERS))
           }
           uniqueSupplies={supplyOptions}
           uniqueTowers={towerOptions}
           uniqueFloors={floorOptions}
+          uniqueGases={gasOptions}
         />
       </div>
     );
@@ -320,7 +333,7 @@ export function SettingsTab({
             {/* Dashboard defaults */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
               <div className="font-semibold text-slate-700">進度分析</div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-slate-500 font-medium mb-1">預設分組</label>
                   <select
@@ -353,13 +366,35 @@ export function SettingsTab({
                     ))}
                   </select>
                 </div>
+                <div>
+                  <label className="block text-slate-500 font-medium mb-1">排序方向</label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        dashboardSortDir: draft.dashboardSortDir === 'desc' ? 'asc' : 'desc',
+                      })
+                    }
+                    className="w-full inline-flex items-center justify-center space-x-1.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg px-2.5 py-2 font-medium text-slate-700 transition"
+                  >
+                    {draft.dashboardSortDir === 'desc' ? (
+                      <ArrowDown className="w-3.5 h-3.5 text-sky-600" />
+                    ) : (
+                      <ArrowUp className="w-3.5 h-3.5 text-sky-600" />
+                    )}
+                    <span>
+                      {getDashboardSortDirectionLabel(draft.dashboardSort, draft.dashboardSortDir)}
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
 
             {/* Table defaults */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
               <div className="font-semibold text-slate-700">終端組件清單與 QC 紀錄</div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-slate-500 font-medium mb-1">預設分組</label>
                   <select
@@ -392,6 +427,26 @@ export function SettingsTab({
                       </option>
                     ))}
                   </select>
+                </div>
+                <div>
+                  <label className="block text-slate-500 font-medium mb-1">排序方向</label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        tableSortDir: draft.tableSortDir === 'asc' ? 'desc' : 'asc',
+                      })
+                    }
+                    className="w-full inline-flex items-center justify-center space-x-1.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg px-2.5 py-2 font-medium text-slate-700 transition"
+                  >
+                    {draft.tableSortDir === 'desc' ? (
+                      <ArrowDown className="w-3.5 h-3.5 text-sky-600" />
+                    ) : (
+                      <ArrowUp className="w-3.5 h-3.5 text-sky-600" />
+                    )}
+                    <span>{getTableSortDirectionLabel(draft.tableSortBy, draft.tableSortDir)}</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -631,7 +686,7 @@ export function SettingsTab({
             </div>
             <div>
               <h3 className="font-bold text-slate-800 text-sm">重設資料庫</h3>
-              <p className="text-xs text-slate-500">目前共有 {itemCount} 個測試點位</p>
+              <p className="text-xs text-slate-500">目前共有 {data.length} 個測試點位</p>
             </div>
           </div>
           <button
