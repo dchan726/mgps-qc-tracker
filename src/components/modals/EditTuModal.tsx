@@ -163,6 +163,19 @@ export function EditTuModal({
 
           {/* Target Date & Inspection Metadata (Admin editable) */}
           <div className="pt-2 border-t border-slate-100 space-y-3">
+            <div className="bg-violet-50/70 border border-violet-200 rounded-xl px-3.5 py-2.5">
+              <label className="inline-flex items-center space-x-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(editingItem.isFullTest)}
+                  onChange={(e) => onChange({ ...editingItem, isFullTest: e.target.checked })}
+                  className="rounded text-violet-600 focus:ring-violet-500 w-4 h-4"
+                />
+                <span className="font-semibold text-violet-900">需要 Full Test</span>
+                <span className="text-[11px] text-violet-600">（HTM 02-01 完整氣體品質測試）</span>
+              </label>
+            </div>
+
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="font-semibold text-slate-700">預計完成日期</label>

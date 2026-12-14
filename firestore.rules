@@ -24,7 +24,7 @@ service cloud.firestore {
       allow update: if isAdmin() || (
         isQc()
         && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['status', 'remark', 'inspectedBy', 'inspectedAt', 'updatedAt'])
+            .hasOnly(['status', 'remark', 'testResults', 'isFullTest', 'inspectedBy', 'inspectedAt', 'updatedAt'])
       );
     }
 

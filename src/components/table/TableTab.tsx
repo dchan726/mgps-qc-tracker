@@ -9,6 +9,7 @@ import {
 import type {
   HandoverMessage,
   QcStatus,
+  QcTestCriteriaByGas,
   SortDirection,
   TableGroupBy,
   TableSortBy,
@@ -42,6 +43,7 @@ interface TableTabProps {
   canViewInspectorName: boolean;
   canUseHandoverBoard: boolean;
   quickRemarks: string[];
+  qcCriteria: QcTestCriteriaByGas;
   handoverMessages: HandoverMessage[];
   onAddHandoverMessage: (content: string) => Promise<boolean>;
   onToggleHandoverResolved: (id: string) => Promise<void>;
@@ -56,7 +58,9 @@ interface TableTabProps {
   onSelectAllInGroup: (items: TuItem[], checked: boolean) => void;
   onToggleItemSelect: (id: string, checked: boolean) => void;
   onBatchStatus: (status: QcStatus) => void;
+  onBatchFullTest: (isFullTest: boolean) => void;
   onOpenBatchAudit: () => void;
+  onOpenTestModal: (item: TuItem) => void;
   onStatusChange: (id: string, status: QcStatus) => void;
   onRemarkChange: (id: string, remark: string) => void;
   onRemarkBlur: (id: string, remark: string) => void;
@@ -83,6 +87,7 @@ export function TableTab({
   canViewInspectorName,
   canUseHandoverBoard,
   quickRemarks,
+  qcCriteria,
   handoverMessages,
   onAddHandoverMessage,
   onToggleHandoverResolved,
@@ -97,7 +102,9 @@ export function TableTab({
   onSelectAllInGroup,
   onToggleItemSelect,
   onBatchStatus,
+  onBatchFullTest,
   onOpenBatchAudit,
+  onOpenTestModal,
   onStatusChange,
   onRemarkChange,
   onRemarkBlur,
@@ -337,6 +344,20 @@ export function TableTab({
               >
                 設為「有缺失」
               </button>
+              <button
+                type="button"
+                onClick={() => onBatchFullTest(true)}
+                className="bg-violet-600 hover:bg-violet-500 px-3 py-1 rounded-lg font-medium transition"
+              >
+                設為 Full Test
+              </button>
+              <button
+                type="button"
+                onClick={() => onBatchFullTest(false)}
+                className="bg-violet-950/70 hover:bg-violet-900 text-violet-200 px-2.5 py-1 rounded-lg font-medium transition border border-violet-700"
+              >
+                取消 Full Test
+              </button>
               {canUseHandoverBoard && (
                 <button
                   type="button"
@@ -391,6 +412,7 @@ export function TableTab({
               canViewInspectorName={canViewInspectorName}
               canUseHandoverBoard={canUseHandoverBoard}
               quickRemarks={quickRemarks}
+              qcCriteria={qcCriteria}
               onToggleCollapse={() =>
                 setCollapsedGroups((prev) => ({
                   ...prev,
@@ -408,6 +430,7 @@ export function TableTab({
               onShowAll={() =>
                 setGroupLimits((prev) => ({ ...prev, [groupTitle]: groupItems.length }))
               }
+              onOpenTestModal={onOpenTestModal}
               onStatusChange={onStatusChange}
               onRemarkChange={onRemarkChange}
               onRemarkBlur={onRemarkBlur}

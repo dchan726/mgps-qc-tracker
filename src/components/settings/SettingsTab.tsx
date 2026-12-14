@@ -27,9 +27,11 @@ import {
 import type {
   AppSettings,
   DashboardSortBy,
+  FullTestFilter,
   GroupDimension,
   MultiFilterValues,
   QcStatus,
+  QcTestCriteriaByGas,
   RolePermissions,
   ScheduleStatus,
   TableGroupBy,
@@ -39,6 +41,7 @@ import type {
 import { computeCascadingFilterOptions, pruneCascadingFilters } from '../../utils/analytics';
 import { cloneAppSettings, cloneMultiFilters } from '../../utils/settings';
 import { MultiFilterBar } from '../MultiFilterBar';
+import { QcCriteriaSettings } from './QcCriteriaSettings';
 
 interface SettingsTabProps {
   settings: AppSettings;
@@ -46,10 +49,12 @@ interface SettingsTabProps {
   data: TuItem[];
   qcInspectors: string[];
   quickRemarks: string[];
+  qcCriteria: QcTestCriteriaByGas;
   onSaveSettings: (next: AppSettings) => void;
   onResetDefaults: () => void;
   onSaveInspectors: (names: string[]) => Promise<void>;
   onSaveQuickRemarks: (messages: string[]) => Promise<void>;
+  onSaveQcCriteria: (next: QcTestCriteriaByGas) => Promise<void>;
   onRequestResetData: () => void;
 }
 
@@ -59,10 +64,12 @@ export function SettingsTab({
   data,
   qcInspectors,
   quickRemarks,
+  qcCriteria,
   onSaveSettings,
   onResetDefaults,
   onSaveInspectors,
   onSaveQuickRemarks,
+  onSaveQcCriteria,
   onRequestResetData,
 }: SettingsTabProps) {
   const [draft, setDraft] = useState<AppSettings>(() => cloneAppSettings(settings));
@@ -174,6 +181,14 @@ export function SettingsTab({
             }))
           }
           onClearSchedule={() => updateFilterGroup(key, (f) => ({ ...f, schedule: [] }))}
+          filterFullTest={filters.fullTest || []}
+          onToggleFullTest={(v) =>
+            updateFilterGroup(key, (f) => ({
+              ...f,
+              fullTest: toggleItem<FullTestFilter>(f.fullTest || [], v),
+            }))
+          }
+          onClearFullTest={() => updateFilterGroup(key, (f) => ({ ...f, fullTest: [] }))}
           filterSupply={filters.supply}
           onToggleSupply={(v) =>
             updateFilterGroup(key, (f) =>
@@ -589,6 +604,11 @@ export function SettingsTab({
             </div>
           )}
         </div>
+      )}
+
+      {/* Admin Only: HTM 02-01 (2006) QC Test Criteria Customization */}
+      {permissions.canManageData && (
+        <QcCriteriaSettings qcCriteria={qcCriteria} onSaveCriteria={onSaveQcCriteria} />
       )}
 
       {/* Admin Only: Quick Remark Presets Management */}

@@ -24,6 +24,7 @@ interface UploadTabProps {
   onConfirmPdfImport: (
     selectedIds: Set<string>,
     targetDatesById: Record<string, string>,
+    fullTestIds: Set<string>,
   ) => Promise<void>;
   onCancelPdfImport: () => void;
   onDeleteImportedItems: (record: ImportRecord) => Promise<void>;

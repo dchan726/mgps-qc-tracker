@@ -13,6 +13,7 @@ import { BackupModal } from './components/modals/BackupModal';
 import { BatchAuditModal } from './components/modals/BatchAuditModal';
 import { EditTuModal } from './components/modals/EditTuModal';
 import { ResetModal } from './components/modals/ResetModal';
+import { TuTestModal } from './components/modals/TuTestModal';
 import { RosterTab } from './components/roster/RosterTab';
 import { SettingsTab } from './components/settings/SettingsTab';
 import { QcStatsTab } from './components/stats/QcStatsTab';
@@ -40,6 +41,7 @@ import type {
   ActiveTab,
   AppSettings,
   DashboardSortBy,
+  FullTestFilter,
   GroupAnalysisItem,
   GroupDimension,
   ImportRecord,
@@ -48,6 +50,8 @@ import type {
   PendingPdfImport,
   PendingRestore,
   QcStatus,
+  QcTestCriteriaByGas,
+  QcTestResultsMap,
   ScheduleStatus,
   SortDirection,
   TableGroupBy,
@@ -104,6 +108,7 @@ export function App() {
     changeLogs,
     qcInspectors,
     quickRemarks,
+    qcCriteria,
     handoverMessages,
     qcSchedules,
     isCloudConnected,
@@ -113,7 +118,9 @@ export function App() {
     updateStatus,
     updateRemark,
     flushRemark,
+    updateTestResults,
     batchUpdateStatus,
+    batchUpdateFullTest,
     batchUpdateInspectionMeta,
     addItem,
     editItem,
@@ -124,6 +131,7 @@ export function App() {
     clearImportHistory,
     saveInspectors,
     saveQuickRemarks,
+    saveQcCriteria,
     addHandoverMessage,
     toggleHandoverResolved,
     toggleHandoverPinned,
@@ -189,6 +197,7 @@ export function App() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [newTuForm, setNewTuForm] = useState<NewTuFormState>(INITIAL_NEW_TU_FORM);
   const [editingItem, setEditingItem] = useState<TuItem | null>(null);
+  const [testingItemId, setTestingItemId] = useState<string | null>(null);
   const [showResetModal, setShowResetModal] = useState(false);
   const [showBackupModal, setShowBackupModal] = useState(false);
   const [backupNote, setBackupNote] = useState('');
@@ -236,8 +245,14 @@ export function App() {
   useEffect(() => {
     if (permissions && !permissions.canInspect) {
       setSelectedIds([]);
+      setTestingItemId(null);
     }
   }, [permissions]);
+
+  const testingItem = useMemo(
+    () => (testingItemId ? data.find((item) => item.id === testingItemId) || null : null),
+    [data, testingItemId],
+  );
 
   const toggleItemInList = <T extends string>(arr: T[], item: T): T[] =>
     arr.includes(item) ? arr.filter((i) => i !== item) : [...arr, item];
@@ -252,6 +267,7 @@ export function App() {
           filterGas: dashboardFilters.gas,
           filterStatus: dashboardFilters.status,
           filterSchedule: dashboardFilters.schedule,
+          filterFullTest: dashboardFilters.fullTest,
           filterSupply: dashboardFilters.supply,
           filterTower: dashboardFilters.tower,
           filterFloor: dashboardFilters.floor,
@@ -270,6 +286,7 @@ export function App() {
           filterGas: tableFilters.gas,
           filterStatus: tableFilters.status,
           filterSchedule: tableFilters.schedule,
+          filterFullTest: tableFilters.fullTest,
           filterSupply: tableFilters.supply,
           filterTower: tableFilters.tower,
           filterFloor: tableFilters.floor,
@@ -356,6 +373,33 @@ export function App() {
       'success',
     );
     setSelectedIds([]);
+  };
+
+  const handleBatchFullTest = async (isFullTest: boolean) => {
+    if (!role || !permissions?.canInspect || selectedIds.length === 0) return;
+    const targetIds = [...selectedIds];
+    await batchUpdateFullTest(targetIds, isFullTest, actorName, role);
+    showToast(
+      isFullTest
+        ? `已將 ${targetIds.length} 個點位標記為 Full Test`
+        : `已取消 ${targetIds.length} 個點位的 Full Test 標記`,
+      'success',
+    );
+    setSelectedIds([]);
+  };
+
+  const handleSaveTestResults = async (
+    id: string,
+    payload: {
+      testResults: QcTestResultsMap;
+      isFullTest: boolean;
+      status: QcStatus;
+      remark: string;
+    },
+  ) => {
+    if (!role || !permissions?.canInspect) return;
+    await updateTestResults(id, payload, actorName, role);
+    showToast('已儲存 QC 測試結果', 'success');
   };
 
   const handleBatchAuditSubmit = async (fields: {
@@ -505,6 +549,8 @@ export function App() {
         diffs.push(`備註：「${prevItem.remark || '無'}」→「${updated.remark || '無'}」`);
       if (prevItem.targetDate !== updated.targetDate)
         diffs.push(`預計完成日期：${prevItem.targetDate || '無'} → ${updated.targetDate || '無'}`);
+      if (Boolean(prevItem.isFullTest) !== Boolean(updated.isFullTest))
+        diffs.push(`Full Test：${updated.isFullTest ? '開啟' : '關閉'}`);
       if (prevItem.inspectedBy !== updated.inspectedBy)
         diffs.push(`檢驗人員：${prevItem.inspectedBy || '無'} → ${updated.inspectedBy || '無'}`);
       if (prevItem.inspectedAt !== updated.inspectedAt) {
@@ -575,6 +621,7 @@ export function App() {
   const handleConfirmPdfImport = async (
     selectedIds: Set<string>,
     targetDatesById: Record<string, string>,
+    fullTestIds: Set<string>,
   ) => {
     if (!pendingPdfImport) return;
     setIsCommittingImport(true);
@@ -583,6 +630,7 @@ export function App() {
         pendingPdfImport,
         selectedIds,
         targetDatesById,
+        fullTestIds,
       );
 
       if (finalItems.length === 0) {
@@ -598,14 +646,18 @@ export function App() {
       await addImportRecords(finalRecords);
 
       const datedCount = finalItems.filter((i) => Boolean(i.targetDate)).length;
+      const fullTestCount = finalItems.filter((i) => Boolean(i.isFullTest)).length;
       if (role) {
+        const metaParts: string[] = [];
+        if (datedCount > 0) metaParts.push(`${datedCount} 點已設預計日期`);
+        if (fullTestCount > 0) metaParts.push(`${fullTestCount} 點 Full Test`);
         await recordChangeLog({
           actor: actorName || 'Admin',
           actorRole: role,
           action: 'pdf_import',
           target: pendingPdfImport.fileNames.join(', '),
           summary: `匯入 ${finalItems.length} 個新點位${
-            datedCount > 0 ? `（含 ${datedCount} 點已設預計完成日期）` : ''
+            metaParts.length > 0 ? `（含 ${metaParts.join('、')}）` : ''
           }${pendingPdfImport.duplicateCount > 0 ? `，略過重複 ${pendingPdfImport.duplicateCount} 點` : ''}`,
         });
       }
@@ -661,7 +713,7 @@ export function App() {
   };
 
   const handleExportCsv = () => {
-    exportItemsToCsv(data);
+    exportItemsToCsv(data, qcCriteria);
     showToast('已匯出 Excel/CSV QC 進度報告', 'success');
   };
 
@@ -783,6 +835,13 @@ export function App() {
     onToggleSchedule: (v) =>
       setFilters((f) => ({ ...f, schedule: toggleItemInList<ScheduleStatus>(f.schedule, v) })),
     onClearSchedule: () => setFilters((f) => ({ ...f, schedule: [] })),
+    filterFullTest: filters.fullTest || [],
+    onToggleFullTest: (v) =>
+      setFilters((f) => ({
+        ...f,
+        fullTest: toggleItemInList<FullTestFilter>(f.fullTest || [], v),
+      })),
+    onClearFullTest: () => setFilters((f) => ({ ...f, fullTest: [] })),
     filterSupply: filters.supply,
     onToggleSupply: (v) =>
       setFilters((f) => pruneCascadingFilters(data, { ...f, supply: toggleItemInList(f.supply, v) })),
@@ -829,6 +888,11 @@ export function App() {
     showToast('已更新備註快捷訊息', 'success');
   };
 
+  const handleSaveQcCriteria = async (next: QcTestCriteriaByGas) => {
+    await saveQcCriteria(next);
+    showToast('已儲存 HTM 02-01 QC 測試準則（已同步至雲端）', 'success');
+  };
+
   const handleApplyQuickRemark = (id: string, nextRemark: string) => {
     if (!role) return;
     updateRemark(id, nextRemark, actorName, role);
@@ -852,6 +916,7 @@ export function App() {
   const handleLogout = async () => {
     setShowInspectorPicker(false);
     setSelectedIds([]);
+    setTestingItemId(null);
     await logout();
   };
 
@@ -941,6 +1006,7 @@ export function App() {
             canViewInspectorName={permissions.canViewInspectorName}
             canUseHandoverBoard={permissions.canUseHandoverBoard}
             quickRemarks={quickRemarks}
+            qcCriteria={qcCriteria}
             handoverMessages={handoverMessages}
             onAddHandoverMessage={handleAddHandoverMessage}
             onToggleHandoverResolved={(id) => toggleHandoverResolved(id, actorName)}
@@ -955,7 +1021,11 @@ export function App() {
             onSelectAllInGroup={handleSelectAllInGroup}
             onToggleItemSelect={handleToggleItemSelect}
             onBatchStatus={(s) => void handleBatchStatus(s)}
+            onBatchFullTest={(flag) => void handleBatchFullTest(flag)}
             onOpenBatchAudit={() => setShowBatchAuditModal(true)}
+            onOpenTestModal={(item) => {
+              if (permissions.canInspect) setTestingItemId(item.id);
+            }}
             onStatusChange={(id, s) => void updateStatus(id, s, actorName, role)}
             onRemarkChange={(id, r) => updateRemark(id, r, actorName, role)}
             onRemarkBlur={(id, r) => flushRemark(id, r, actorName, role)}
@@ -1026,10 +1096,12 @@ export function App() {
             data={data}
             qcInspectors={qcInspectors}
             quickRemarks={quickRemarks}
+            qcCriteria={qcCriteria}
             onSaveSettings={handleSaveSettings}
             onResetDefaults={handleResetDefaultSettings}
             onSaveInspectors={handleSaveInspectors}
             onSaveQuickRemarks={handleSaveQuickRemarks}
+            onSaveQcCriteria={handleSaveQcCriteria}
             onRequestResetData={() => {
               if (data.length === 0) {
                 showToast('目前資料庫已為空', 'info');
@@ -1055,6 +1127,18 @@ export function App() {
           }}
           onCancel={() => setShowInspectorPicker(false)}
           onLogout={() => void handleLogout()}
+        />
+      )}
+
+      {permissions.canInspect && (
+        <TuTestModal
+          item={testingItem}
+          qcCriteria={qcCriteria}
+          quickRemarks={quickRemarks}
+          canManageData={permissions.canManageData}
+          onClose={() => setTestingItemId(null)}
+          onSave={handleSaveTestResults}
+          onSwitchToEdit={permissions.canManageData ? (it) => setEditingItem(it) : undefined}
         />
       )}
 

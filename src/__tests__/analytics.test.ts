@@ -275,6 +275,7 @@ describe('analytics', () => {
     const pruned = pruneCascadingFilters(items, {
       status: ['Completed'],
       schedule: ['on_time'],
+      fullTest: ['full_test'],
       tower: ['T4'],
       floor: ['7/F', '4/F'],
       supply: ['T5/7F/AVSU701', 'T4/4F/AVSU401'],
@@ -283,11 +284,47 @@ describe('analytics', () => {
     expect(pruned).toEqual({
       status: ['Completed'],
       schedule: ['on_time'],
+      fullTest: ['full_test'],
       tower: ['T4'],
       floor: ['4/F'],
       supply: ['T4/4F/AVSU401'],
       gas: ['MA4'],
     });
+
+    // Filtering by fullTest separates Full Test vs Standard items
+    const mixedFullTest = [
+      makeItem({ id: 'ft-1', tuNo: 'T5/7F/AVSU701/TU/OXY/01', isFullTest: true }),
+      makeItem({ id: 'ft-2', tuNo: 'T5/7F/AVSU701/TU/OXY/02', isFullTest: false }),
+    ];
+    const onlyFull = filterAndSortItems(
+      mixedFullTest,
+      {
+        searchQuery: '',
+        filterGas: [],
+        filterStatus: [],
+        filterFullTest: ['full_test'],
+        filterSupply: [],
+        filterTower: [],
+        filterFloor: [],
+      },
+      'tuNo',
+    );
+    expect(onlyFull.map((i) => i.id)).toEqual(['ft-1']);
+
+    const onlyStandard = filterAndSortItems(
+      mixedFullTest,
+      {
+        searchQuery: '',
+        filterGas: [],
+        filterStatus: [],
+        filterFullTest: ['standard'],
+        filterSupply: [],
+        filterTower: [],
+        filterFloor: [],
+      },
+      'tuNo',
+    );
+    expect(onlyStandard.map((i) => i.id)).toEqual(['ft-2']);
   });
 
   it('groups items cleanly for Table view and extracts unique filter options', () => {

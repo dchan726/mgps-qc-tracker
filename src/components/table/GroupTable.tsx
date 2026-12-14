@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ClipboardPlus,
   Edit3,
+  FlaskConical,
   MessageSquarePlus,
   Trash2,
   X,
@@ -14,12 +15,13 @@ import {
   getGasConfig,
   getStatusConfig,
 } from '../../config/constants';
-import type { QcStatus, TuItem } from '../../types/qc';
+import type { QcStatus, QcTestCriteriaByGas, TuItem } from '../../types/qc';
 import {
   appendQuickRemark,
   cleanSupplyZone,
   normalizeTestPointKey,
 } from '../../utils/normalizers';
+import { summarizeItemTests } from '../../utils/qcCriteria';
 import { evaluateItemSchedule } from '../../utils/schedule';
 
 interface GroupTableProps {
@@ -33,11 +35,13 @@ interface GroupTableProps {
   canViewInspectorName: boolean;
   canUseHandoverBoard: boolean;
   quickRemarks: string[];
+  qcCriteria: QcTestCriteriaByGas;
   onToggleCollapse: () => void;
   onSelectAllInGroup: (items: TuItem[], checked: boolean) => void;
   onToggleItemSelect: (id: string, checked: boolean) => void;
   onShowMore: () => void;
   onShowAll: () => void;
+  onOpenTestModal: (item: TuItem) => void;
   onStatusChange: (id: string, status: QcStatus) => void;
   onRemarkChange: (id: string, remark: string) => void;
   onRemarkBlur: (id: string, remark: string) => void;
@@ -72,11 +76,13 @@ export function GroupTable({
   canViewInspectorName,
   canUseHandoverBoard,
   quickRemarks,
+  qcCriteria,
   onToggleCollapse,
   onSelectAllInGroup,
   onToggleItemSelect,
   onShowMore,
   onShowAll,
+  onOpenTestModal,
   onStatusChange,
   onRemarkChange,
   onRemarkBlur,
@@ -175,6 +181,9 @@ export function GroupTable({
                 const scheduleCfg = SCHEDULE_STATUS_MAP[scheduleInfo.status];
                 const isChecked = canInspect && selectedIds.includes(item.id);
                 const inspectedTime = formatInspectionTime(item.inspectedAt);
+                const testSummary = canInspect
+                  ? summarizeItemTests(item, qcCriteria)
+                  : null;
 
                 return (
                   <tr
@@ -194,19 +203,58 @@ export function GroupTable({
 
                     <td className="px-2 py-2.5 font-mono font-bold text-slate-900 whitespace-nowrap">
                       <div className="flex items-center space-x-1.5">
-                        <span>{item.tuNo}</span>
+                        {canInspect ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenTestModal(item)}
+                            className="inline-flex items-center space-x-1 text-left hover:text-sky-700 hover:underline transition group"
+                            title="點擊開啟 QC 測試結果紀錄"
+                          >
+                            <span>{item.tuNo}</span>
+                            <FlaskConical className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-600 shrink-0" />
+                          </button>
+                        ) : (
+                          <span>{item.tuNo}</span>
+                        )}
+                        {item.isFullTest && (
+                          <span className="font-sans text-[10px] px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-800 border border-violet-300 font-bold">
+                            Full Test
+                          </span>
+                        )}
                         {String(item.tuNo || '').toUpperCase().includes('/NIST/') && (
                           <span className="font-sans text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 font-semibold">
                             NIST
                           </span>
                         )}
                       </div>
-                      {item.nistNo &&
-                        normalizeTestPointKey(item.nistNo) !== normalizeTestPointKey(item.tuNo) && (
-                          <div className="text-[10px] font-normal text-slate-500 mt-0.5">
-                            NIST: {item.nistNo}
-                          </div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        {item.nistNo &&
+                          normalizeTestPointKey(item.nistNo) !==
+                            normalizeTestPointKey(item.tuNo) && (
+                            <span className="text-[10px] font-normal text-slate-500">
+                              NIST: {item.nistNo}
+                            </span>
+                          )}
+                        {testSummary && testSummary.tested > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenTestModal(item)}
+                            className={`font-sans text-[10px] px-1.5 py-0.5 rounded border font-semibold transition ${
+                              testSummary.failed > 0
+                                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                                : testSummary.passed === testSummary.total && testSummary.total > 0
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                  : 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100'
+                            }`}
+                          >
+                            {testSummary.failed > 0
+                              ? `${testSummary.failed} 項不合格`
+                              : testSummary.passed === testSummary.total && testSummary.total > 0
+                                ? `${testSummary.passed}/${testSummary.total} 合格`
+                                : `${testSummary.tested}/${testSummary.total} 已測`}
+                          </button>
                         )}
+                      </div>
                     </td>
 
                     <td className="px-2 py-2.5 whitespace-nowrap">

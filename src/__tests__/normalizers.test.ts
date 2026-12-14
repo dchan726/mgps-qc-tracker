@@ -31,11 +31,18 @@ describe('normalizers', () => {
       const withAudit = sanitizeItem({
         tuNo: 'T5/7F/AVSU701/TU/OXY/02',
         status: 'Completed',
+        isFullTest: true,
+        testResults: {
+          oxy_conc: { value: '99.8' },
+          empty_entry: { value: '' },
+        },
         inspectedBy: '陳大文',
         inspectedAt: '2026-12-10T10:00:00.000Z',
       });
       expect(withAudit?.inspectedBy).toBe('陳大文');
       expect(withAudit?.inspectedAt).toBe('2026-12-10T10:00:00.000Z');
+      expect(withAudit?.isFullTest).toBe(true);
+      expect(withAudit?.testResults).toEqual({ oxy_conc: { value: '99.8' } });
     });
 
     it('automatically corrects CO2 gasType when tuNo or supply contains CO2', () => {

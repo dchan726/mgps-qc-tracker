@@ -5,6 +5,7 @@ import {
   getStatusConfig,
 } from '../config/constants';
 import type { GroupDimension, QcStatus, TuItem } from '../types/qc';
+import { sanitizeTestResultsMap } from './qcCriteria';
 import { evaluateItemSchedule } from './schedule';
 
 /**
@@ -44,6 +45,9 @@ export const sanitizeItem = (item: unknown): TuItem | null => {
   const normalizedFloor = rawFloor || tuNo || supply ? extractFloor(rawFloor, supply, tuNo) : '';
   const floor = normalizedFloor === '未指定樓層' ? '' : normalizedFloor;
 
+  const isFullTest = Boolean(raw.isFullTest);
+  const testResults = sanitizeTestResultsMap(raw.testResults);
+
   return {
     id: String(raw.id || `TU-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`),
     fileName: String(raw.fileName || ''),
@@ -59,6 +63,8 @@ export const sanitizeItem = (item: unknown): TuItem | null => {
     status,
     remark: String(raw.remark || ''),
     targetDate: String(raw.targetDate || '').trim(),
+    ...(isFullTest ? { isFullTest: true } : {}),
+    ...(testResults ? { testResults } : {}),
     inspectedBy: String(raw.inspectedBy || ''),
     inspectedAt: String(raw.inspectedAt || ''),
     updatedAt: String(raw.updatedAt || new Date().toISOString()),

@@ -5,6 +5,35 @@ export type QcStatus = 'Pending' | 'Completed' | 'Defect';
 
 export type ScheduleStatus = 'on_time' | 'delayed' | 'upcoming' | 'none';
 
+export type FullTestFilter = 'full_test' | 'standard';
+
+export type QcTestInputType = 'number' | 'pass_fail' | 'text';
+export type QcTestScope = 'all' | 'full_test';
+export type QcTestVerdict = 'pass' | 'fail' | 'untested';
+
+export interface QcTestCriterion {
+  id: string;
+  name: string;
+  scope: QcTestScope;
+  inputType: QcTestInputType;
+  unit?: string;
+  min?: number;
+  max?: number;
+  criteriaText?: string;
+  enabled: boolean;
+  isDefault?: boolean;
+}
+
+export type QcTestCriteriaByGas = Record<string, QcTestCriterion[]>;
+
+export interface QcTestItemResult {
+  value: string;
+  verdict?: 'pass' | 'fail';
+  note?: string;
+}
+
+export type QcTestResultsMap = Record<string, QcTestItemResult>;
+
 export type GroupDimension = 'status' | 'schedule' | 'tower' | 'floor' | 'supply' | 'gasType';
 export type TableGroupBy = GroupDimension | 'none';
 
@@ -53,6 +82,8 @@ export interface TuItem {
   status: QcStatus;
   remark: string;
   targetDate: string;
+  isFullTest?: boolean;
+  testResults?: QcTestResultsMap;
   inspectedBy: string;
   inspectedAt: string;
   updatedAt: string;
@@ -68,6 +99,7 @@ export interface NewTuFormState {
   tuNo: string;
   status: QcStatus;
   targetDate: string;
+  isFullTest: boolean;
   remark: string;
 }
 
@@ -106,6 +138,7 @@ export interface MultiFilterValues {
   gas: string[];
   status: QcStatus[];
   schedule: ScheduleStatus[];
+  fullTest: FullTestFilter[];
   supply: string[];
   tower: string[];
   floor: string[];
@@ -114,7 +147,9 @@ export interface MultiFilterValues {
 export type ChangeLogAction =
   | 'status_change'
   | 'remark_change'
+  | 'test_result'
   | 'batch_status'
+  | 'batch_full_test'
   | 'edit_item'
   | 'batch_audit'
   | 'add_item'
@@ -199,6 +234,7 @@ export interface FilterCriteria {
   filterGas: string[];
   filterStatus: QcStatus[];
   filterSchedule?: ScheduleStatus[];
+  filterFullTest?: FullTestFilter[];
   filterSupply: string[];
   filterTower: string[];
   filterFloor: string[];

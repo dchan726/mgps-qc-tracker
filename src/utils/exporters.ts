@@ -1,6 +1,7 @@
 import { GAS_KEYS, SCHEDULE_STATUS_MAP, getGasConfig, getStatusConfig } from '../config/constants';
-import type { QcPerformanceRow, SavedQcSchedule, TuItem } from '../types/qc';
+import type { QcPerformanceRow, QcTestCriteriaByGas, SavedQcSchedule, TuItem } from '../types/qc';
 import { cleanSupplyZone, sanitizeItem } from './normalizers';
+import { DEFAULT_HTM0201_CRITERIA, formatTestResultsSummary } from './qcCriteria';
 import { formatDateWithWeekday } from './rosterScheduler';
 import { evaluateItemSchedule } from './schedule';
 
@@ -15,16 +16,21 @@ const triggerFileDownload = (blob: Blob, filename: string) => {
   URL.revokeObjectURL(url);
 };
 
-export const exportItemsToCsv = (data: TuItem[]): void => {
+export const exportItemsToCsv = (
+  data: TuItem[],
+  qcCriteria: QcTestCriteriaByGas = DEFAULT_HTM0201_CRITERIA,
+): void => {
   const headers = [
     'Floor/Location',
     'Supply AVSU Zone',
     'Gas Type',
+    'Full Test',
     'SoA Item Code',
     'Facility Description',
     'Terminal Unit (TU) / NIST No.',
     'NIST Connector No.',
     'QC Status',
+    'QC Test Results',
     'Target Date',
     'Schedule Status',
     'Delay Days',
@@ -37,15 +43,18 @@ export const exportItemsToCsv = (data: TuItem[]): void => {
 
   const rows = data.map((d) => {
     const sched = evaluateItemSchedule(d);
+    const testSummary = formatTestResultsSummary(d, qcCriteria);
     return [
       `"${d.floor || ''}"`,
       `"${cleanSupplyZone(d.supply, d.tuNo)}"`,
       `"${d.gasType || ''}"`,
+      `"${d.isFullTest ? '是' : '否'}"`,
       `"${d.soaItem || ''}"`,
       `"${d.facility || ''}"`,
       `"${d.tuNo || ''}"`,
       `"${d.nistNo || ''}"`,
       `"${getStatusConfig(d.status).label}"`,
+      `"${testSummary.replace(/"/g, '""')}"`,
       `"${d.targetDate || ''}"`,
       `"${SCHEDULE_STATUS_MAP[sched.status].label}"`,
       String(sched.delayDays),

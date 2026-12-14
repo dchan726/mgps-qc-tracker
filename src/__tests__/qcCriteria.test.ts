@@ -1,0 +1,164 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_HTM0201_CRITERIA,
+  cloneQcCriteria,
+  evaluateTestItem,
+  formatCriterionLimit,
+  formatTestResultsSummary,
+  getApplicableCriteria,
+  sanitizeQcCriteria,
+  summarizeItemTests,
+} from '../utils/qcCriteria';
+
+describe('qcCriteria (HTM 02-01 2006 QC(MGPS))', () => {
+  it('separates base criteria (all TUs) from Full Test Table 34 quality criteria per gas', () => {
+    const oxyBase = getApplicableCriteria(DEFAULT_HTM0201_CRITERIA, 'OXY', false);
+    const oxyFull = getApplicableCriteria(DEFAULT_HTM0201_CRITERIA, 'OXY', true);
+    expect(oxyBase.map((c) => c.id)).toEqual(['oxy_conc', 'oxy_particulate', 'oxy_odour']);
+    expect(oxyFull.map((c) => c.id)).toEqual([
+      'oxy_conc',
+      'oxy_particulate',
+      'oxy_odour',
+      'oxy_water',
+      'oxy_co',
+      'oxy_co2',
+    ]);
+
+    const ma4Full = getApplicableCriteria(DEFAULT_HTM0201_CRITERIA, 'MA4', true);
+    expect(ma4Full.map((c) => c.id)).toContain('ma4_oil');
+    expect(ma4Full.map((c) => c.id)).toContain('ma4_so2');
+    expect(ma4Full.map((c) => c.id)).toContain('ma4_nox');
+
+    const vacBase = getApplicableCriteria(DEFAULT_HTM0201_CRITERIA, 'VAC', false);
+    expect(vacBase).toHaveLength(1);
+    expect(vacBase[0].id).toBe('vac_suction_identity');
+  });
+
+  it('evaluates numeric bounds, pass/fail, and text criteria accurately', () => {
+    const oxyConc = DEFAULT_HTM0201_CRITERIA.OXY[0]; // 99.5 - 100
+    expect(evaluateTestItem(oxyConc, { value: '99.8' })).toBe('pass');
+    expect(evaluateTestItem(oxyConc, { value: '99.5' })).toBe('pass');
+    expect(evaluateTestItem(oxyConc, { value: '99.4' })).toBe('fail');
+    expect(evaluateTestItem(oxyConc, { value: '' })).toBe('untested');
+
+    const ma4O2 = DEFAULT_HTM0201_CRITERIA.MA4[0]; // 20.4 - 21.4
+    expect(evaluateTestItem(ma4O2, { value: '20.9' })).toBe('pass');
+    expect(evaluateTestItem(ma4O2, { value: '20.3' })).toBe('fail');
+    expect(evaluateTestItem(ma4O2, { value: '21.5' })).toBe('fail');
+
+    const ma4Oil = DEFAULT_HTM0201_CRITERIA.MA4.find((c) => c.id === 'ma4_oil')!; // 0 - 0.1
+    expect(evaluateTestItem(ma4Oil, { value: '0.05' })).toBe('pass');
+    expect(evaluateTestItem(ma4Oil, { value: '0.1' })).toBe('pass');
+    expect(evaluateTestItem(ma4Oil, { value: '0.12' })).toBe('fail');
+
+    const particulate = DEFAULT_HTM0201_CRITERIA.OXY[1];
+    expect(evaluateTestItem(particulate, { value: 'pass' })).toBe('pass');
+    expect(evaluateTestItem(particulate, { value: 'fail' })).toBe('fail');
+    expect(evaluateTestItem(particulate, { value: '' })).toBe('untested');
+
+    expect(
+      evaluateTestItem(
+        { id: 't1', name: '備註項', scope: 'all', inputType: 'text', enabled: true },
+        { value: '正常', verdict: 'fail' },
+      ),
+    ).toBe('fail');
+  });
+
+  it('summarizes item tests and computes smart suggestedStatus (Completed / Defect / null)', () => {
+    // All base OXY criteria pass -> Completed
+    const allPass = summarizeItemTests(
+      {
+        gasType: 'OXY',
+        isFullTest: false,
+        testResults: {
+          oxy_conc: { value: '99.8' },
+          oxy_particulate: { value: 'pass' },
+          oxy_odour: { value: 'pass' },
+        },
+      },
+      DEFAULT_HTM0201_CRITERIA,
+    );
+    expect(allPass).toEqual({
+      total: 3,
+      tested: 3,
+      passed: 3,
+      failed: 0,
+      suggestedStatus: 'Completed',
+    });
+
+    // Same results on a Full Test TU -> incomplete (3/6), so suggestedStatus is null
+    const partialFull = summarizeItemTests(
+      {
+        gasType: 'OXY',
+        isFullTest: true,
+        testResults: {
+          oxy_conc: { value: '99.8' },
+          oxy_particulate: { value: 'pass' },
+          oxy_odour: { value: 'pass' },
+        },
+      },
+      DEFAULT_HTM0201_CRITERIA,
+    );
+    expect(partialFull).toEqual({
+      total: 6,
+      tested: 3,
+      passed: 3,
+      failed: 0,
+      suggestedStatus: null,
+    });
+
+    // Any failed criterion -> Defect immediately
+    const oneFail = summarizeItemTests(
+      {
+        gasType: 'OXY',
+        isFullTest: true,
+        testResults: {
+          oxy_conc: { value: '99.8' },
+          oxy_water: { value: '80' }, // > 67 ppm -> fail
+        },
+      },
+      DEFAULT_HTM0201_CRITERIA,
+    );
+    expect(oneFail.failed).toBe(1);
+    expect(oneFail.suggestedStatus).toBe('Defect');
+  });
+
+  it('sanitizes custom criteria and formats limits & CSV summaries cleanly', () => {
+    const custom = cloneQcCriteria(DEFAULT_HTM0201_CRITERIA);
+    custom.OXY.push({
+      id: 'custom_dewpoint',
+      name: '露點溫度',
+      scope: 'full_test',
+      inputType: 'number',
+      max: -46,
+      unit: '°C',
+      enabled: true,
+    });
+
+    const sanitized = sanitizeQcCriteria({ OXY: custom.OXY });
+    expect(sanitized.OXY.find((c) => c.id === 'custom_dewpoint')).toMatchObject({
+      name: '露點溫度',
+      max: -46,
+      unit: '°C',
+    });
+    // Missing gases fall back to defaults
+    expect(sanitized.MA4.length).toBe(DEFAULT_HTM0201_CRITERIA.MA4.length);
+
+    expect(formatCriterionLimit(DEFAULT_HTM0201_CRITERIA.OXY[0])).toBe('≥ 99.5 % v/v');
+    expect(formatCriterionLimit(DEFAULT_HTM0201_CRITERIA.MA4[0])).toBe('20.4–21.4 % v/v');
+    expect(formatCriterionLimit(DEFAULT_HTM0201_CRITERIA.OXY[3])).toBe('≤ 67 ppm');
+
+    const summaryStr = formatTestResultsSummary(
+      {
+        gasType: 'OXY',
+        isFullTest: false,
+        testResults: {
+          oxy_conc: { value: '99.7' },
+          oxy_particulate: { value: 'pass' },
+        },
+      },
+      DEFAULT_HTM0201_CRITERIA,
+    );
+    expect(summaryStr).toBe('O₂ 濃度（氣體辨識）: 99.7 % v/v (合格); 微粒檢查: 合格');
+  });
+});

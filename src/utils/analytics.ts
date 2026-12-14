@@ -63,6 +63,10 @@ export const filterAndSortItems = (
       const matchSchedule =
         scheduleFilter.length === 0 ||
         scheduleFilter.includes(evaluateItemSchedule(item).status);
+      const fullTestFilter = criteria.filterFullTest || [];
+      const matchFullTest =
+        fullTestFilter.length === 0 ||
+        fullTestFilter.includes(item.isFullTest ? 'full_test' : 'standard');
       const matchSupply =
         criteria.filterSupply.length === 0 || criteria.filterSupply.includes(cleanSupply);
       const matchTower =
@@ -75,6 +79,7 @@ export const filterAndSortItems = (
         matchGas &&
         matchStatus &&
         matchSchedule &&
+        matchFullTest &&
         matchSupply &&
         matchTower &&
         matchFloor

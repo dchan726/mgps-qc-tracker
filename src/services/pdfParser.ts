@@ -317,6 +317,7 @@ export const finalizePendingImport = (
   pending: PendingPdfImport,
   selectedIds: Set<string>,
   targetDatesById: Record<string, string>,
+  fullTestIds?: Set<string>,
 ): { finalItems: TuItem[]; finalRecords: ImportRecord[] } => {
   const finalItems: TuItem[] = [];
   const keptIdSet = new Set<string>();
@@ -324,7 +325,8 @@ export const finalizePendingImport = (
   for (const item of pending.items) {
     if (!selectedIds.has(item.id)) continue;
     const targetDate = String(targetDatesById[item.id] ?? item.targetDate ?? '').trim();
-    const updated = sanitizeItem({ ...item, targetDate });
+    const isFullTest = fullTestIds ? fullTestIds.has(item.id) : Boolean(item.isFullTest);
+    const updated = sanitizeItem({ ...item, targetDate, isFullTest });
     if (updated) {
       finalItems.push(updated);
       keptIdSet.add(updated.id);

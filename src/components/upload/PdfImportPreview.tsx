@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, Check, FileCheck2, Search, X } from 'lucide-react';
+import { Calendar, Check, FileCheck2, FlaskConical, Search, X } from 'lucide-react';
 import { getGasConfig } from '../../config/constants';
 import type { PendingPdfImport } from '../../types/qc';
 import { cleanSupplyZone, extractFloor, getFloorSortWeight } from '../../utils/normalizers';
@@ -8,7 +8,11 @@ interface PdfImportPreviewProps {
   pendingImport: PendingPdfImport;
   isCommitting: boolean;
   onCancel: () => void;
-  onConfirm: (selectedIds: Set<string>, targetDatesById: Record<string, string>) => Promise<void>;
+  onConfirm: (
+    selectedIds: Set<string>,
+    targetDatesById: Record<string, string>,
+    fullTestIds: Set<string>,
+  ) => Promise<void>;
 }
 
 const PREVIEW_PAGE_SIZE = 100;
@@ -23,6 +27,7 @@ export function PdfImportPreview({
     () => new Set(pendingImport.items.map((i) => i.id)),
   );
   const [targetDatesById, setTargetDatesById] = useState<Record<string, string>>({});
+  const [fullTestIds, setFullTestIds] = useState<Set<string>>(() => new Set());
   const [batchTargetDate, setBatchTargetDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [floorFilter, setFloorFilter] = useState('all');
@@ -33,6 +38,7 @@ export function PdfImportPreview({
   useEffect(() => {
     setSelectedIds(new Set(pendingImport.items.map((i) => i.id)));
     setTargetDatesById({});
+    setFullTestIds(new Set());
     setBatchTargetDate('');
     setSearchQuery('');
     setFloorFilter('all');
@@ -125,6 +131,27 @@ export function PdfImportPreview({
     });
   };
 
+  const toggleFullTestOne = (id: string, checked: boolean) => {
+    setFullTestIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const handleBatchFullTest = (mark: boolean) => {
+    if (selectedInFiltered.length === 0) return;
+    setFullTestIds((prev) => {
+      const next = new Set(prev);
+      selectedInFiltered.forEach((item) => {
+        if (mark) next.add(item.id);
+        else next.delete(item.id);
+      });
+      return next;
+    });
+  };
+
   const visibleItems = filteredItems.slice(0, visibleLimit);
   const remainingCount = filteredItems.length - visibleItems.length;
   const totalSelectedCount = selectedIds.size;
@@ -134,6 +161,10 @@ export function PdfImportPreview({
         (i) => selectedIds.has(i.id) && Boolean(targetDatesById[i.id] || i.targetDate),
       ).length,
     [pendingImport.items, selectedIds, targetDatesById],
+  );
+  const fullTestCount = useMemo(
+    () => pendingImport.items.filter((i) => selectedIds.has(i.id) && fullTestIds.has(i.id)).length,
+    [pendingImport.items, selectedIds, fullTestIds],
   );
 
   return (
@@ -168,6 +199,8 @@ export function PdfImportPreview({
             )}
             <span>•</span>
             <span className="text-teal-700 font-medium">已設預計日期 {datedCount} 點</span>
+            <span>•</span>
+            <span className="text-violet-700 font-medium">Full Test {fullTestCount} 點</span>
           </div>
         </div>
 
@@ -183,7 +216,7 @@ export function PdfImportPreview({
           <button
             type="button"
             disabled={isCommitting || totalSelectedCount === 0}
-            onClick={() => void onConfirm(selectedIds, targetDatesById)}
+            onClick={() => void onConfirm(selectedIds, targetDatesById, fullTestIds)}
             className="flex items-center space-x-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg font-bold shadow-xs transition"
           >
             <Check className="w-4 h-4" />
@@ -262,6 +295,30 @@ export function PdfImportPreview({
               清除日期
             </button>
           </div>
+
+          {/* Batch Full Test Controls */}
+          <div className="flex flex-wrap items-center gap-2 bg-white border border-violet-200 rounded-xl px-3 py-2">
+            <div className="flex items-center space-x-1.5 text-violet-700 font-semibold">
+              <FlaskConical className="w-4 h-4" />
+              <span>Full Test:</span>
+            </div>
+            <button
+              type="button"
+              disabled={selectedInFiltered.length === 0}
+              onClick={() => handleBatchFullTest(true)}
+              className="px-2.5 py-1 bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white rounded-lg font-semibold transition"
+            >
+              標記已選 ({selectedInFiltered.length})
+            </button>
+            <button
+              type="button"
+              disabled={selectedInFiltered.length === 0}
+              onClick={() => handleBatchFullTest(false)}
+              className="px-2 py-1 text-slate-500 hover:text-rose-600 disabled:opacity-40 font-medium transition"
+            >
+              取消標記
+            </button>
+          </div>
         </div>
       </div>
 
@@ -285,6 +342,7 @@ export function PdfImportPreview({
               <th className="px-2.5 py-2.5 whitespace-nowrap">樓層</th>
               <th className="px-2.5 py-2.5 whitespace-nowrap">AVSU</th>
               <th className="px-2.5 py-2.5">設施 / SoA</th>
+              <th className="px-2.5 py-2.5 text-center whitespace-nowrap">Full Test</th>
               <th className="px-2.5 py-2.5 whitespace-nowrap">預計完成日期</th>
             </tr>
           </thead>
@@ -292,6 +350,7 @@ export function PdfImportPreview({
             {visibleItems.map((item) => {
               const gasCfg = getGasConfig(item.gasType);
               const isChecked = selectedIds.has(item.id);
+              const isFullTest = fullTestIds.has(item.id);
               const rowDate = targetDatesById[item.id] ?? item.targetDate ?? '';
               const floorLabel = extractFloor(item.floor, item.supply, item.tuNo);
 
@@ -333,6 +392,20 @@ export function PdfImportPreview({
                         SoA: {item.soaItem}
                       </div>
                     )}
+                  </td>
+                  <td className="px-2.5 py-2 text-center whitespace-nowrap">
+                    <label className="inline-flex items-center space-x-1 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={isFullTest}
+                        disabled={!isChecked}
+                        onChange={(e) => toggleFullTestOne(item.id, e.target.checked)}
+                        className="rounded text-violet-600 focus:ring-violet-500 disabled:opacity-40"
+                      />
+                      {isFullTest && (
+                        <span className="text-[10px] font-bold text-violet-700">Full</span>
+                      )}
+                    </label>
                   </td>
                   <td className="px-2.5 py-2 whitespace-nowrap">
                     <input

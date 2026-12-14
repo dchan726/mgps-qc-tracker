@@ -10,7 +10,9 @@ interface ChangeLogTabProps {
 const ACTION_CONFIG: Record<ChangeLogAction, { label: string; badge: string }> = {
   status_change: { label: '狀態變更', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
   remark_change: { label: '備註變更', badge: 'bg-sky-100 text-sky-800 border-sky-200' },
+  test_result: { label: '測試結果', badge: 'bg-cyan-100 text-cyan-800 border-cyan-200' },
   batch_status: { label: '批量狀態', badge: 'bg-teal-100 text-teal-800 border-teal-200' },
+  batch_full_test: { label: '批量 Full Test', badge: 'bg-violet-100 text-violet-800 border-violet-200' },
   edit_item: { label: '編輯點位', badge: 'bg-indigo-100 text-indigo-800 border-indigo-200' },
   batch_audit: {
     label: '批量檢驗紀錄',

@@ -4,6 +4,7 @@ import {
   DEFAULT_TAB_OPTIONS,
   DEFAULT_TAB_ORDER,
   EMPTY_MULTI_FILTERS,
+  FULL_TEST_FILTER_KEYS,
   GROUP_DIMENSION_OPTIONS,
   SCHEDULE_STATUS_KEYS,
   SETTINGS_STORAGE_KEY,
@@ -14,6 +15,7 @@ import type {
   ActiveTab,
   AppSettings,
   DashboardSortBy,
+  FullTestFilter,
   GroupDimension,
   MultiFilterValues,
   QcStatus,
@@ -33,6 +35,7 @@ const VALID_TABLE_SORTS = new Set<string>(TABLE_SORT_OPTIONS.map((o) => o.value)
 const VALID_SORT_DIRS = new Set<string>(['asc', 'desc']);
 const VALID_STATUSES = new Set<string>(STATUS_KEYS);
 const VALID_SCHEDULES = new Set<string>(SCHEDULE_STATUS_KEYS);
+const VALID_FULL_TEST_FILTERS = new Set<string>(FULL_TEST_FILTER_KEYS);
 
 const LEGACY_DASHBOARD_SORT_MAP: Record<string, { field: DashboardSortBy; dir: SortDirection }> = {
   total_desc: { field: 'total', dir: 'desc' },
@@ -52,6 +55,7 @@ export const cloneMultiFilters = (filters: MultiFilterValues): MultiFilterValues
   gas: [...filters.gas],
   status: [...filters.status],
   schedule: [...filters.schedule],
+  fullTest: [...(filters.fullTest || [])],
   supply: [...filters.supply],
   tower: [...filters.tower],
   floor: [...filters.floor],
@@ -95,6 +99,9 @@ const sanitizeMultiFilters = (raw: unknown): MultiFilterValues => {
     gas: toStringArray(f.gas),
     status: toStringArray(f.status).filter((s): s is QcStatus => VALID_STATUSES.has(s)),
     schedule: toStringArray(f.schedule).filter((s): s is ScheduleStatus => VALID_SCHEDULES.has(s)),
+    fullTest: toStringArray(f.fullTest).filter((s): s is FullTestFilter =>
+      VALID_FULL_TEST_FILTERS.has(s),
+    ),
     supply: toStringArray(f.supply),
     tower: toStringArray(f.tower),
     floor: toStringArray(f.floor),
@@ -155,6 +162,7 @@ export const sanitizeAppSettings = (raw: unknown): AppSettings => {
           VALID_STATUSES.has(s),
         ),
         schedule: [],
+        fullTest: [],
         supply: toStringArray(r.defaultFilterSupply),
         tower: toStringArray(r.defaultFilterTower),
         floor: toStringArray(r.defaultFilterFloor),

@@ -26,6 +26,7 @@ import type {
   HandoverMessage,
   ImportRecord,
   QcStatus,
+  QcTestCriteriaByGas,
   SavedQcSchedule,
   TuItem,
   UserRole,
@@ -206,6 +207,19 @@ const getQuickRemarksDoc = () => {
   );
 };
 
+const getQcCriteriaDoc = () => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return doc(
+    dbInstance,
+    'artifacts',
+    resolvedAppId,
+    'public',
+    'data',
+    'app_config',
+    'qc_test_criteria',
+  );
+};
+
 const mapAuthErrorMessage = (err: unknown): string => {
   const code =
     err && typeof err === 'object' && 'code' in err ? String((err as { code: unknown }).code) : '';
@@ -274,6 +288,7 @@ export interface FirestoreSubscriptionCallbacks {
   onChangeLogsUpdate: (logs: Record<string, unknown>[]) => void;
   onInspectorsUpdate: (names: string[]) => void;
   onQuickRemarksUpdate: (messages: string[]) => void;
+  onQcCriteriaUpdate: (raw: unknown) => void;
   onHandoverMessagesUpdate: (messages: Record<string, unknown>[]) => void;
   onQcSchedulesUpdate: (schedules: Record<string, unknown>[]) => void;
   onError?: (error: unknown) => void;
@@ -347,6 +362,23 @@ export const subscribeFirestoreData = (
   );
 
   if (role === 'admin' || role === 'qc') {
+    unsubs.push(
+      onSnapshot(
+        getQcCriteriaDoc(),
+        (docSnap) => {
+          if (docSnap.exists()) {
+            const raw = docSnap.data();
+            callbacks.onQcCriteriaUpdate(raw.criteria ?? null);
+          } else {
+            callbacks.onQcCriteriaUpdate(null);
+          }
+        },
+        (error) => {
+          console.error('Firestore QC Criteria Listener Error:', error);
+        },
+      ),
+    );
+
     unsubs.push(
       onSnapshot(
         getHandoverMessagesCollection(),
@@ -424,7 +456,15 @@ const CHUNK_SIZE = 200;
 export const firebaseOps = {
   saveItem: async (item: TuItem): Promise<void> => {
     if (!authInstance?.currentUser || !dbInstance) return;
-    await setDoc(getPublicDoc(item.id), item, { merge: true });
+    await setDoc(
+      getPublicDoc(item.id),
+      {
+        ...item,
+        isFullTest: Boolean(item.isFullTest),
+        testResults: item.testResults || {},
+      },
+      { merge: true },
+    );
   },
 
   updateItem: async (id: string, fields: Partial<TuItem>): Promise<void> => {
@@ -490,6 +530,15 @@ export const firebaseOps = {
     await setDoc(
       getQuickRemarksDoc(),
       { messages, updatedAt: new Date().toISOString() },
+      { merge: true },
+    );
+  },
+
+  saveQcCriteria: async (criteria: QcTestCriteriaByGas): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance) return;
+    await setDoc(
+      getQcCriteriaDoc(),
+      { criteria, updatedAt: new Date().toISOString() },
       { merge: true },
     );
   },

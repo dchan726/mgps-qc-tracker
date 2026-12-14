@@ -8,6 +8,7 @@ import {
   MAX_CHANGE_LOGS,
   MAX_IMPORT_HISTORY,
   QC_SCHEDULES_STORAGE_KEY,
+  QC_TEST_CRITERIA_STORAGE_KEY,
   QUICK_REMARKS_STORAGE_KEY,
   getStatusConfig,
 } from '../config/constants';
@@ -23,6 +24,8 @@ import type {
   ImportRecord,
   ImportRecordStatus,
   QcStatus,
+  QcTestCriteriaByGas,
+  QcTestResultsMap,
   SavedQcSchedule,
   TuItem,
   UserRole,
@@ -30,13 +33,22 @@ import type {
 import { sanitizeHandoverMessage, sortHandoverMessages } from '../utils/handover';
 import { sanitizeItem } from '../utils/normalizers';
 import { buildInspectionStamp, canDeleteHandoverMessage } from '../utils/permissions';
+import {
+  DEFAULT_HTM0201_CRITERIA,
+  cloneQcCriteria,
+  formatTestResultsSummary,
+  sanitizeQcCriteria,
+  sanitizeTestResultsMap,
+} from '../utils/qcCriteria';
 import { sanitizeSavedSchedule, sortSavedSchedules } from '../utils/rosterScheduler';
 
 const VALID_IMPORT_STATUSES: ImportRecordStatus[] = ['success', 'duplicate', 'empty', 'error'];
 const VALID_LOG_ACTIONS: ChangeLogAction[] = [
   'status_change',
   'remark_change',
+  'test_result',
   'batch_status',
+  'batch_full_test',
   'edit_item',
   'batch_audit',
   'add_item',
@@ -179,6 +191,18 @@ const loadInitialQuickRemarks = (): string[] => {
   return [];
 };
 
+const loadInitialQcCriteria = (): QcTestCriteriaByGas => {
+  try {
+    const saved = localStorage.getItem(QC_TEST_CRITERIA_STORAGE_KEY);
+    if (saved) {
+      return sanitizeQcCriteria(JSON.parse(saved));
+    }
+  } catch {
+    // ignore
+  }
+  return cloneQcCriteria(DEFAULT_HTM0201_CRITERIA);
+};
+
 const loadInitialHandoverMessages = (): HandoverMessage[] => {
   try {
     const saved = localStorage.getItem(HANDOVER_MESSAGES_STORAGE_KEY);
@@ -223,6 +247,7 @@ export const useQcData = (role: UserRole | null) => {
   const [changeLogs, setChangeLogs] = useState<ChangeLogEntry[]>(loadInitialChangeLogs);
   const [qcInspectors, setQcInspectors] = useState<string[]>(loadInitialInspectors);
   const [quickRemarks, setQuickRemarks] = useState<string[]>(loadInitialQuickRemarks);
+  const [qcCriteria, setQcCriteria] = useState<QcTestCriteriaByGas>(loadInitialQcCriteria);
   const [handoverMessages, setHandoverMessages] = useState<HandoverMessage[]>(
     loadInitialHandoverMessages,
   );
@@ -272,6 +297,14 @@ export const useQcData = (role: UserRole | null) => {
       console.warn('Could not save quick remarks to localStorage:', err);
     }
   }, [quickRemarks]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(QC_TEST_CRITERIA_STORAGE_KEY, JSON.stringify(qcCriteria));
+    } catch (err) {
+      console.warn('Could not save QC test criteria to localStorage:', err);
+    }
+  }, [qcCriteria]);
 
   useEffect(() => {
     try {
@@ -333,6 +366,9 @@ export const useQcData = (role: UserRole | null) => {
       },
       onQuickRemarksUpdate: (messages) => {
         setQuickRemarks(messages);
+      },
+      onQcCriteriaUpdate: (rawCriteria) => {
+        setQcCriteria(sanitizeQcCriteria(rawCriteria));
       },
       onHandoverMessagesUpdate: (cloudMessages) => {
         const sanitized = sortHandoverMessages(
@@ -587,6 +623,122 @@ export const useQcData = (role: UserRole | null) => {
     }
   };
 
+  const updateTestResults = async (
+    id: string,
+    payload: {
+      testResults: QcTestResultsMap;
+      isFullTest: boolean;
+      status: QcStatus;
+      remark: string;
+    },
+    actorName: string,
+    actorRole: UserRole,
+  ) => {
+    const existing = data.find((item) => item.id === id);
+    const stamp = buildInspectionStamp(actorName);
+    const cleanedResults = sanitizeTestResultsMap(payload.testResults);
+
+    setData((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        return (
+          sanitizeItem({
+            ...item,
+            status: payload.status,
+            remark: payload.remark,
+            isFullTest: payload.isFullTest,
+            testResults: cleanedResults,
+            inspectedBy: stamp.inspectedBy,
+            inspectedAt: stamp.inspectedAt,
+            updatedAt: stamp.inspectedAt,
+          }) || item
+        );
+      }),
+    );
+
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.updateItem(id, {
+          status: payload.status,
+          remark: payload.remark,
+          isFullTest: payload.isFullTest,
+          testResults: cleanedResults || {},
+          inspectedBy: stamp.inspectedBy,
+          inspectedAt: stamp.inspectedAt,
+        });
+      } catch (err) {
+        console.error('Cloud test result update failed:', err);
+      }
+    }
+
+    if (existing) {
+      const parts: string[] = [];
+      if (Boolean(existing.isFullTest) !== payload.isFullTest) {
+        parts.push(`Full Test：${payload.isFullTest ? '開啟' : '關閉'}`);
+      }
+      if (existing.status !== payload.status) {
+        parts.push(
+          `狀態：${getStatusConfig(existing.status).label} → ${getStatusConfig(payload.status).label}`,
+        );
+      }
+      const summaryStr = formatTestResultsSummary(
+        {
+          gasType: existing.gasType,
+          isFullTest: payload.isFullTest,
+          testResults: cleanedResults,
+        },
+        qcCriteria,
+      );
+      if (summaryStr) {
+        parts.push(`測試：${summaryStr}`);
+      }
+      if (existing.remark !== payload.remark) {
+        parts.push(`備註：「${payload.remark || '無'}」`);
+      }
+
+      await recordChangeLog({
+        actor: stamp.inspectedBy || 'Admin',
+        actorRole,
+        action: 'test_result',
+        target: existing.tuNo || id,
+        summary: parts.join('；') || '更新 QC 測試紀錄',
+      });
+    }
+  };
+
+  const batchUpdateFullTest = async (
+    targetIds: string[],
+    isFullTest: boolean,
+    actorName: string,
+    actorRole: UserRole,
+  ) => {
+    if (!targetIds.length) return;
+    const nowIso = new Date().toISOString();
+
+    setData((prev) =>
+      prev.map((item) => {
+        if (!targetIds.includes(item.id)) return item;
+        return sanitizeItem({ ...item, isFullTest, updatedAt: nowIso }) || item;
+      }),
+    );
+
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.updateBatchFields(targetIds, { isFullTest });
+      } catch (err) {
+        console.error('Cloud batch Full Test update failed:', err);
+      }
+    }
+
+    await recordChangeLog({
+      actor: (actorName || '').trim() || (actorRole === 'admin' ? 'Admin' : 'QC'),
+      actorRole,
+      action: 'batch_full_test',
+      target: `批量 (${targetIds.length} 個點位)`,
+      summary: isFullTest ? '批量標記為 Full Test' : '批量取消 Full Test 標記',
+    });
+  };
+
   const addItem = async (newItem: TuItem) => {
     setData((prev) => [newItem, ...prev]);
     if (isFirebaseConfigured) {
@@ -710,6 +862,18 @@ export const useQcData = (role: UserRole | null) => {
         await firebaseOps.saveQuickRemarks(ordered);
       } catch (err) {
         console.error('Cloud save quick remarks failed:', err);
+      }
+    }
+  };
+
+  const saveQcCriteria = async (next: QcTestCriteriaByGas) => {
+    const sanitized = sanitizeQcCriteria(next);
+    setQcCriteria(sanitized);
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.saveQcCriteria(sanitized);
+      } catch (err) {
+        console.error('Cloud save QC criteria failed:', err);
       }
     }
   };
@@ -892,6 +1056,7 @@ export const useQcData = (role: UserRole | null) => {
     changeLogs,
     qcInspectors,
     quickRemarks,
+    qcCriteria,
     handoverMessages,
     qcSchedules,
     isCloudConnected,
@@ -901,7 +1066,9 @@ export const useQcData = (role: UserRole | null) => {
     updateStatus,
     updateRemark,
     flushRemark,
+    updateTestResults,
     batchUpdateStatus,
+    batchUpdateFullTest,
     batchUpdateInspectionMeta,
     addItem,
     editItem,
@@ -912,6 +1079,7 @@ export const useQcData = (role: UserRole | null) => {
     clearImportHistory,
     saveInspectors,
     saveQuickRemarks,
+    saveQcCriteria,
     addHandoverMessage,
     toggleHandoverResolved,
     toggleHandoverPinned,

@@ -1,6 +1,8 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
+  FULL_TEST_FILTER_KEYS,
+  FULL_TEST_FILTER_MAP,
   GAS_KEYS,
   SCHEDULE_STATUS_KEYS,
   SCHEDULE_STATUS_MAP,
@@ -8,7 +10,7 @@ import {
   getGasConfig,
   getStatusConfig,
 } from '../config/constants';
-import type { QcStatus, ScheduleStatus } from '../types/qc';
+import type { FullTestFilter, QcStatus, ScheduleStatus } from '../types/qc';
 import { MultiSelectFilter } from './MultiSelectFilter';
 
 export interface MultiFilterBarProps {
@@ -21,6 +23,9 @@ export interface MultiFilterBarProps {
   filterSchedule: ScheduleStatus[];
   onToggleSchedule: (v: ScheduleStatus) => void;
   onClearSchedule: () => void;
+  filterFullTest: FullTestFilter[];
+  onToggleFullTest: (v: FullTestFilter) => void;
+  onClearFullTest: () => void;
   filterSupply: string[];
   onToggleSupply: (v: string) => void;
   onClearSupply: () => void;
@@ -39,7 +44,15 @@ export interface MultiFilterBarProps {
   rightActions?: React.ReactNode;
 }
 
-type FilterMenuKey = 'gas' | 'status' | 'schedule' | 'supply' | 'tower' | 'floor' | null;
+type FilterMenuKey =
+  | 'gas'
+  | 'status'
+  | 'schedule'
+  | 'fullTest'
+  | 'supply'
+  | 'tower'
+  | 'floor'
+  | null;
 
 export function MultiFilterBar({
   filterGas,
@@ -51,6 +64,9 @@ export function MultiFilterBar({
   filterSchedule,
   onToggleSchedule,
   onClearSchedule,
+  filterFullTest,
+  onToggleFullTest,
+  onClearFullTest,
   filterSupply,
   onToggleSupply,
   onClearSupply,
@@ -90,6 +106,7 @@ export function MultiFilterBar({
     filterGas.length > 0 ||
     filterStatus.length > 0 ||
     filterSchedule.length > 0 ||
+    filterFullTest.length > 0 ||
     filterSupply.length > 0 ||
     filterTower.length > 0 ||
     filterFloor.length > 0;
@@ -129,6 +146,20 @@ export function MultiFilterBar({
         onClear={onClearSchedule}
         isOpen={openFilterMenu === 'schedule'}
         onToggleOpen={() => setOpenFilterMenu(openFilterMenu === 'schedule' ? null : 'schedule')}
+      />
+
+      <MultiSelectFilter
+        label="測試類型"
+        options={FULL_TEST_FILTER_KEYS.map((k) => ({
+          value: k,
+          label: FULL_TEST_FILTER_MAP[k].label,
+          className: FULL_TEST_FILTER_MAP[k].text,
+        }))}
+        selected={filterFullTest}
+        onToggle={(v) => onToggleFullTest(v as FullTestFilter)}
+        onClear={onClearFullTest}
+        isOpen={openFilterMenu === 'fullTest'}
+        onToggleOpen={() => setOpenFilterMenu(openFilterMenu === 'fullTest' ? null : 'fullTest')}
       />
 
       <div className="flex flex-wrap items-center gap-1.5">

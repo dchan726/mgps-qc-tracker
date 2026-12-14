@@ -1,0 +1,698 @@
+import { GAS_KEYS } from '../config/constants';
+import type {
+  KnownGasType,
+  QcStatus,
+  QcTestCriteriaByGas,
+  QcTestCriterion,
+  QcTestInputType,
+  QcTestItemResult,
+  QcTestResultsMap,
+  QcTestScope,
+  QcTestVerdict,
+  TuItem,
+} from '../types/qc';
+
+/**
+ * Built-in HTM 02-01 (2006) Part A Table 34 Quality Controller (QC(MGPS)) test criteria.
+ * Covers gas identity, particulate/odour checks (all TUs) and full pharmacopoeial
+ * gas quality & impurity checks (Full Test TUs). Excludes engineering/mechanical/pressure/flow tests.
+ */
+export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> = {
+  OXY: [
+    {
+      id: 'oxy_conc',
+      name: 'O₂ 濃度（氣體辨識）',
+      scope: 'all',
+      inputType: 'number',
+      unit: '% v/v',
+      min: 99.5,
+      max: 100,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'oxy_particulate',
+      name: '微粒檢查',
+      scope: 'all',
+      inputType: 'pass_fail',
+      criteriaText: '無可見微粒',
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'oxy_odour',
+      name: '異味檢查',
+      scope: 'all',
+      inputType: 'pass_fail',
+      criteriaText: '無異味',
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'oxy_water',
+      name: '水分 (H₂O)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 67,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'oxy_co',
+      name: '一氧化碳 (CO)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 5,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'oxy_co2',
+      name: '二氧化碳 (CO₂)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 300,
+      enabled: true,
+      isDefault: true,
+    },
+  ],
+
+  MA4: [
+    {
+      id: 'ma4_o2',
+      name: 'O₂ 濃度（氣體辨識）',
+      scope: 'all',
+      inputType: 'number',
+      unit: '% v/v',
+      min: 20.4,
+      max: 21.4,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'ma4_particulate',
+      name: '微粒檢查',
+      scope: 'all',
+      inputType: 'pass_fail',
+      criteriaText: '無可見微粒',
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'ma4_odour',
+      name: '異味檢查',
+      scope: 'all',
+      inputType: 'pass_fail',
+      criteriaText: '無異味',
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'ma4_water',
+      name: '水分 (H₂O)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 67,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'ma4_oil',
+      name: '油分 (Oil)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'mg/m³',
+      min: 0,
+      max: 0.1,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'ma4_co',
+      name: '一氧化碳 (CO)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 5,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'ma4_co2',
+      name: '二氧化碳 (CO₂)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 500,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'ma4_so2',
+      name: '二氧化硫 (SO₂)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 1,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'ma4_nox',
+      name: '氮氧化物 (NO / NO₂)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 2,
+      enabled: true,
+      isDefault: true,
+    },
+  ],
+
+  SA7: [
+    {
+      id: 'sa7_o2',
+      name: 'O₂ 濃度（氣體辨識）',
+      scope: 'all',
+      inputType: 'number',
+      unit: '% v/v',
+      min: 20.4,
+      max: 21.4,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'sa7_particulate',
+      name: '微粒檢查',
+      scope: 'all',
+      inputType: 'pass_fail',
+      criteriaText: '無可見微粒',
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'sa7_odour',
+      name: '異味檢查',
+      scope: 'all',
+      inputType: 'pass_fail',
+      criteriaText: '無異味',
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'sa7_water',
+      name: '水分 (H₂O)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 67,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'sa7_oil',
+      name: '油分 (Oil)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'mg/m³',
+      min: 0,
+      max: 0.1,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'sa7_co',
+      name: '一氧化碳 (CO)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 5,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'sa7_co2',
+      name: '二氧化碳 (CO₂)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 500,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'sa7_so2',
+      name: '二氧化硫 (SO₂)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 1,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'sa7_nox',
+      name: '氮氧化物 (NO / NO₂)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 2,
+      enabled: true,
+      isDefault: true,
+    },
+  ],
+
+  N2O: [
+    {
+      id: 'n2o_conc',
+      name: 'N₂O 濃度（氣體辨識）',
+      scope: 'all',
+      inputType: 'number',
+      unit: '% v/v',
+      min: 98.0,
+      max: 100,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'n2o_particulate',
+      name: '微粒檢查',
+      scope: 'all',
+      inputType: 'pass_fail',
+      criteriaText: '無可見微粒',
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'n2o_odour',
+      name: '異味檢查',
+      scope: 'all',
+      inputType: 'pass_fail',
+      criteriaText: '無異味',
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'n2o_water',
+      name: '水分 (H₂O)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 67,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'n2o_co',
+      name: '一氧化碳 (CO)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 5,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'n2o_co2',
+      name: '二氧化碳 (CO₂)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 300,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'n2o_nox',
+      name: '氮氧化物 (NO / NO₂)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 2,
+      enabled: true,
+      isDefault: true,
+    },
+  ],
+
+  CO2: [
+    {
+      id: 'co2_conc',
+      name: 'CO₂ 濃度（氣體辨識）',
+      scope: 'all',
+      inputType: 'number',
+      unit: '% v/v',
+      min: 99.5,
+      max: 100,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'co2_particulate',
+      name: '微粒檢查',
+      scope: 'all',
+      inputType: 'pass_fail',
+      criteriaText: '無可見微粒',
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'co2_odour',
+      name: '異味檢查',
+      scope: 'all',
+      inputType: 'pass_fail',
+      criteriaText: '無異味',
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'co2_water',
+      name: '水分 (H₂O)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 67,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'co2_co',
+      name: '一氧化碳 (CO)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 5,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'co2_so2',
+      name: '二氧化硫 (SO₂)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 2,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'co2_nox',
+      name: '氮氧化物 (NO / NO₂)',
+      scope: 'full_test',
+      inputType: 'number',
+      unit: 'ppm',
+      min: 0,
+      max: 2,
+      enabled: true,
+      isDefault: true,
+    },
+  ],
+
+  VAC: [
+    {
+      id: 'vac_suction_identity',
+      name: '負壓吸力辨識',
+      scope: 'all',
+      inputType: 'pass_fail',
+      criteriaText: '確認為負壓且無正壓氣體串接',
+      enabled: true,
+      isDefault: true,
+    },
+  ],
+};
+
+const VALID_SCOPES = new Set<string>(['all', 'full_test']);
+const VALID_INPUT_TYPES = new Set<string>(['number', 'pass_fail', 'text']);
+
+const toOptionalFiniteNumber = (val: unknown): number | undefined => {
+  if (val === '' || val === null || val === undefined) return undefined;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : undefined;
+};
+
+export const cloneQcCriteria = (criteria: QcTestCriteriaByGas): QcTestCriteriaByGas => {
+  const out: QcTestCriteriaByGas = {};
+  Object.entries(criteria).forEach(([gas, list]) => {
+    out[gas] = list.map((c) => ({ ...c }));
+  });
+  return out;
+};
+
+export const getDefaultCriteriaForGas = (gasType: string): QcTestCriterion[] => {
+  const code = String(gasType || '').toUpperCase() as KnownGasType;
+  const list = DEFAULT_HTM0201_CRITERIA[code];
+  return list ? list.map((c) => ({ ...c })) : [];
+};
+
+export const sanitizeCriterion = (raw: unknown): QcTestCriterion | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = String(r.id || '').trim();
+  const name = String(r.name || '').trim();
+  if (!id || !name) return null;
+
+  const scope: QcTestScope = VALID_SCOPES.has(String(r.scope))
+    ? (r.scope as QcTestScope)
+    : 'all';
+  const inputType: QcTestInputType = VALID_INPUT_TYPES.has(String(r.inputType))
+    ? (r.inputType as QcTestInputType)
+    : 'pass_fail';
+
+  const min = toOptionalFiniteNumber(r.min);
+  const max = toOptionalFiniteNumber(r.max);
+  const unit = String(r.unit || '').trim();
+  const criteriaText = String(r.criteriaText || '').trim();
+
+  return {
+    id,
+    name,
+    scope,
+    inputType,
+    ...(unit ? { unit } : {}),
+    ...(min !== undefined ? { min } : {}),
+    ...(max !== undefined ? { max } : {}),
+    ...(criteriaText ? { criteriaText } : {}),
+    enabled: r.enabled !== false,
+    ...(r.isDefault ? { isDefault: true } : {}),
+  };
+};
+
+/**
+ * Sanitizes custom QC criteria loaded from Firestore / localStorage.
+ * Ensures all 6 known gas keys exist (falling back to HTM 02-01 defaults if missing).
+ */
+export const sanitizeQcCriteria = (raw: unknown): QcTestCriteriaByGas => {
+  const defaults = cloneQcCriteria(DEFAULT_HTM0201_CRITERIA);
+  if (!raw || typeof raw !== 'object') return defaults;
+
+  const r = raw as Record<string, unknown>;
+  const out: QcTestCriteriaByGas = {};
+
+  const allGasKeys = Array.from(new Set([...GAS_KEYS, ...Object.keys(r)]));
+  for (const gas of allGasKeys) {
+    const key = gas.toUpperCase();
+    const rawList = r[key] ?? r[gas];
+    if (Array.isArray(rawList)) {
+      const seen = new Set<string>();
+      const cleaned: QcTestCriterion[] = [];
+      for (const entry of rawList) {
+        const item = sanitizeCriterion(entry);
+        if (item && !seen.has(item.id)) {
+          seen.add(item.id);
+          cleaned.push(item);
+        }
+      }
+      out[key] = cleaned;
+    } else if (defaults[key]) {
+      out[key] = defaults[key];
+    }
+  }
+
+  return out;
+};
+
+export const sanitizeTestResultsMap = (raw: unknown): QcTestResultsMap | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const cleaned: QcTestResultsMap = {};
+  let hasEntries = false;
+
+  for (const [criterionId, rawEntry] of Object.entries(r)) {
+    const id = String(criterionId || '').trim();
+    if (!id || !rawEntry || typeof rawEntry !== 'object') continue;
+    const e = rawEntry as Record<string, unknown>;
+    const value = String(e.value ?? '').trim();
+    const note = String(e.note ?? '').trim();
+    const verdict = e.verdict === 'pass' || e.verdict === 'fail' ? e.verdict : undefined;
+    if (!value && !note && !verdict) continue;
+    cleaned[id] = {
+      value,
+      ...(verdict ? { verdict } : {}),
+      ...(note ? { note } : {}),
+    };
+    hasEntries = true;
+  }
+
+  return hasEntries ? cleaned : undefined;
+};
+
+/**
+ * Returns enabled criteria applicable to a specific gas and Full Test flag.
+ */
+export const getApplicableCriteria = (
+  criteriaByGas: QcTestCriteriaByGas,
+  gasType: string,
+  isFullTest = false,
+): QcTestCriterion[] => {
+  const code = String(gasType || '').toUpperCase();
+  const list = criteriaByGas[code] ?? DEFAULT_HTM0201_CRITERIA[code as KnownGasType] ?? [];
+  return list.filter((c) => c.enabled && (c.scope === 'all' || (c.scope === 'full_test' && isFullTest)));
+};
+
+/**
+ * Evaluates a single test item against its criterion.
+ */
+export const evaluateTestItem = (
+  criterion: QcTestCriterion,
+  result?: QcTestItemResult,
+): QcTestVerdict => {
+  if (!result) return 'untested';
+  const rawVal = String(result.value ?? '').trim();
+
+  if (criterion.inputType === 'pass_fail') {
+    if (rawVal === 'pass') return 'pass';
+    if (rawVal === 'fail') return 'fail';
+    return 'untested';
+  }
+
+  if (criterion.inputType === 'number') {
+    if (!rawVal) return 'untested';
+    const num = Number(rawVal);
+    if (!Number.isFinite(num)) return 'fail';
+    if (criterion.min !== undefined && num < criterion.min) return 'fail';
+    if (criterion.max !== undefined && num > criterion.max) return 'fail';
+    return 'pass';
+  }
+
+  // Free text criterion: uses explicit pass/fail verdict if chosen, else passes if non-empty text
+  if (result.verdict === 'pass' || result.verdict === 'fail') return result.verdict;
+  return rawVal ? 'pass' : 'untested';
+};
+
+export interface ItemTestSummary {
+  total: number;
+  tested: number;
+  passed: number;
+  failed: number;
+  suggestedStatus: QcStatus | null;
+}
+
+/**
+ * Summarizes test progress and computes smart suggested overall QC status:
+ * - Any failed item -> 'Defect'
+ * - All applicable items passed (total > 0) -> 'Completed'
+ * - Otherwise -> null
+ */
+export const summarizeItemTests = (
+  item: Pick<TuItem, 'gasType' | 'isFullTest' | 'testResults'>,
+  criteriaByGas: QcTestCriteriaByGas,
+): ItemTestSummary => {
+  const applicable = getApplicableCriteria(criteriaByGas, item.gasType, Boolean(item.isFullTest));
+  const results = item.testResults || {};
+
+  let tested = 0;
+  let passed = 0;
+  let failed = 0;
+
+  for (const c of applicable) {
+    const verdict = evaluateTestItem(c, results[c.id]);
+    if (verdict === 'pass') {
+      tested += 1;
+      passed += 1;
+    } else if (verdict === 'fail') {
+      tested += 1;
+      failed += 1;
+    }
+  }
+
+  const total = applicable.length;
+  let suggestedStatus: QcStatus | null = null;
+  if (failed > 0) {
+    suggestedStatus = 'Defect';
+  } else if (total > 0 && passed === total) {
+    suggestedStatus = 'Completed';
+  }
+
+  return { total, tested, passed, failed, suggestedStatus };
+};
+
+/**
+ * Formats a human-readable acceptance criterion label (e.g. "≥ 99.5 % v/v", "20.4–21.4 % v/v", "≤ 67 ppm").
+ */
+export const formatCriterionLimit = (c: QcTestCriterion): string => {
+  if (c.inputType === 'number') {
+    const unitSuffix = c.unit ? ` ${c.unit}` : '';
+    if (c.min !== undefined && c.max !== undefined) {
+      if (c.min === 0) return `≤ ${c.max}${unitSuffix}`;
+      if (c.max === 100 && c.unit?.includes('%')) return `≥ ${c.min}${unitSuffix}`;
+      return `${c.min}–${c.max}${unitSuffix}`;
+    }
+    if (c.min !== undefined) return `≥ ${c.min}${unitSuffix}`;
+    if (c.max !== undefined) return `≤ ${c.max}${unitSuffix}`;
+    return c.criteriaText || (c.unit ? `數值 (${c.unit})` : '數值紀錄');
+  }
+  return c.criteriaText || (c.inputType === 'pass_fail' ? '合格 / 不合格' : '文字紀錄');
+};
+
+/**
+ * Formats recorded test results for CSV export and change logs.
+ */
+export const formatTestResultsSummary = (
+  item: Pick<TuItem, 'gasType' | 'isFullTest' | 'testResults'>,
+  criteriaByGas: QcTestCriteriaByGas,
+): string => {
+  const applicable = getApplicableCriteria(criteriaByGas, item.gasType, Boolean(item.isFullTest));
+  const results = item.testResults || {};
+  const parts: string[] = [];
+
+  for (const c of applicable) {
+    const res = results[c.id];
+    const verdict = evaluateTestItem(c, res);
+    if (verdict === 'untested' || !res) continue;
+
+    const verdictLabel = verdict === 'pass' ? '合格' : '不合格';
+    if (c.inputType === 'pass_fail') {
+      parts.push(`${c.name}: ${verdictLabel}`);
+    } else if (c.inputType === 'number') {
+      const unitStr = c.unit ? ` ${c.unit}` : '';
+      parts.push(`${c.name}: ${res.value}${unitStr} (${verdictLabel})`);
+    } else {
+      parts.push(`${c.name}: ${res.value} (${verdictLabel})`);
+    }
+  }
+
+  return parts.join('; ');
+};

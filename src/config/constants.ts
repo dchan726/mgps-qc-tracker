@@ -2,6 +2,7 @@ import type {
   ActiveTab,
   AppSettings,
   DashboardSortBy,
+  FullTestFilter,
   GroupDimension,
   KnownGasType,
   MultiFilterValues,
@@ -20,6 +21,7 @@ export const CHANGE_LOGS_STORAGE_KEY = 'mgps_qc_change_logs_v1';
 export const SETTINGS_STORAGE_KEY = 'mgps_qc_settings_v1';
 export const INSPECTORS_STORAGE_KEY = 'mgps_qc_inspectors_v1';
 export const QUICK_REMARKS_STORAGE_KEY = 'mgps_qc_quick_remarks_v1';
+export const QC_TEST_CRITERIA_STORAGE_KEY = 'mgps_qc_test_criteria_v1';
 export const HANDOVER_MESSAGES_STORAGE_KEY = 'mgps_qc_handover_messages_v1';
 export const QC_SCHEDULES_STORAGE_KEY = 'mgps_qc_schedules_v1';
 export const ROSTER_PREFS_STORAGE_KEY = 'mgps_qc_roster_prefs_v1';
@@ -172,6 +174,24 @@ export const SCHEDULE_STATUS_MAP: Record<
 
 export const SCHEDULE_STATUS_KEYS = Object.keys(SCHEDULE_STATUS_MAP) as ScheduleStatus[];
 
+export const FULL_TEST_FILTER_MAP: Record<
+  FullTestFilter,
+  { label: string; text: string; badge: string }
+> = {
+  full_test: {
+    label: 'Full Test',
+    text: 'text-violet-700',
+    badge: 'bg-violet-100 text-violet-800 border-violet-300',
+  },
+  standard: {
+    label: '一般測試',
+    text: 'text-slate-600',
+    badge: 'bg-slate-100 text-slate-600 border-slate-200',
+  },
+};
+
+export const FULL_TEST_FILTER_KEYS = Object.keys(FULL_TEST_FILTER_MAP) as FullTestFilter[];
+
 export const DASHBOARD_SORT_OPTIONS: Array<{ value: DashboardSortBy; label: string }> = [
   { value: 'total', label: '點位數量' },
   { value: 'passRate', label: '合格率' },
@@ -238,6 +258,7 @@ export const EMPTY_MULTI_FILTERS: MultiFilterValues = {
   gas: [],
   status: [],
   schedule: [],
+  fullTest: [],
   supply: [],
   tower: [],
   floor: [],
@@ -267,5 +288,6 @@ export const INITIAL_NEW_TU_FORM: NewTuFormState = {
   tuNo: '',
   status: 'Pending',
   targetDate: '',
+  isFullTest: false,
   remark: '',
 };
