@@ -8,6 +8,7 @@ import {
   getFloorSortWeight,
   normalizeTestPointKey,
   sanitizeItem,
+  stripGasFromTuNo,
 } from '../utils/normalizers';
 
 describe('normalizers', () => {
@@ -150,6 +151,16 @@ describe('normalizers', () => {
       })!;
       expect(getDimensionValue(onTimeItem, 'schedule', false, '2026-12-10')).toBe('準時');
       expect(getDimensionValue(onTimeItem, 'schedule', true, '2026-12-10')).toBe('完成時效: 準時');
+    });
+  });
+
+  describe('stripGasFromTuNo', () => {
+    it('strips gas codes from TU/NIST identifiers so matching sequence numbers align', () => {
+      expect(stripGasFromTuNo('T5/7F/AVSU701/TU/OXY/01', 'OXY')).toBe('T5/7F/AVSU701/TU/01');
+      expect(stripGasFromTuNo('T5/7F/AVSU701/TU/VAC/01', 'VAC')).toBe('T5/7F/AVSU701/TU/01');
+      expect(stripGasFromTuNo('T5/7F/AVSU701/TU/MA4/01', 'MA4')).toBe('T5/7F/AVSU701/TU/01');
+      expect(stripGasFromTuNo('T5/7F/AVSU701/NIST/CO2/02', 'CO2')).toBe('T5/7F/AVSU701/NIST/02');
+      expect(stripGasFromTuNo('AVSU702-VAC-01', 'VAC')).toBe('AVSU702-01');
     });
   });
 

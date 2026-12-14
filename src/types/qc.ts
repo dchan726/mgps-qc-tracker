@@ -18,7 +18,7 @@ export type DashboardSortBy =
   | 'onTimeRate'
   | 'name';
 
-export type TableSortBy = 'tuNo' | 'supply' | 'status';
+export type TableSortBy = 'tuNo' | 'tuNoIgnoreGas' | 'status';
 
 export type StartupTab = 'dashboard' | 'table' | 'roster' | 'upload';
 export type ActiveTab = StartupTab | 'qc_stats' | 'logs' | 'settings';

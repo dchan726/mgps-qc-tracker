@@ -123,6 +123,31 @@ export const normalizeTestPointKey = (val = ''): string => {
   return String(val || '').trim().replace(/\s+/g, '').toUpperCase();
 };
 
+const escapeRegExp = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Strips gas type token from a TU/NIST code so items with the same sequence number
+ * (e.g. .../OXY/01, .../VAC/01, .../MA4/01) sort together as a group.
+ */
+export const stripGasFromTuNo = (tuNo = '', gasType = ''): string => {
+  const raw = String(tuNo || '').trim();
+  if (!raw) return '';
+
+  const tokens = ['OXY', 'O2', 'VAC', 'MA4', 'SA7', 'N2O', 'CO2', 'ΟΧΥ'];
+  const customGas = String(gasType || '').trim().toUpperCase();
+  if (customGas && !tokens.includes(customGas)) {
+    tokens.push(customGas);
+  }
+  const gasPattern = tokens.map(escapeRegExp).join('|');
+
+  return raw
+    .replace(new RegExp(`([/\\-_\\s])(?:${gasPattern})(?=[/\\-_\\s]|$)`, 'gi'), '')
+    .replace(new RegExp(`^(?:${gasPattern})[/\\-_\\s]+`, 'i'), '')
+    .replace(/\/+/g, '/')
+    .replace(/-+/g, '-')
+    .trim();
+};
+
 /**
  * Extract & normalize Floor label (e.g. 4/F, 7/F, G/F, B1/F).
  */

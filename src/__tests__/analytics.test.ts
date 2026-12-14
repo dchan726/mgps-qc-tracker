@@ -122,7 +122,7 @@ describe('analytics', () => {
     expect(floorDesc.groups.map((g) => g.name)).toEqual(['7/F', '4/F']);
   });
 
-  it('supports bidirectional sorting in table view (tuNo, supply, status)', () => {
+  it('supports bidirectional sorting in table view (tuNo, tuNoIgnoreGas, status)', () => {
     const baseCriteria = {
       searchQuery: '',
       filterGas: [],
@@ -139,6 +139,35 @@ describe('analytics', () => {
     expect(statusAsc.map((i) => i.status)).toEqual(['Pending', 'Completed', 'Completed', 'Defect']);
     const statusDesc = filterAndSortItems(SAMPLE_ITEMS, baseCriteria, 'status', 'desc');
     expect(statusDesc.map((i) => i.status)).toEqual(['Defect', 'Completed', 'Completed', 'Pending']);
+
+    const mixedGasItems: TuItem[] = [
+      makeItem({ id: 'm1', tuNo: 'T5/7F/AVSU701/TU/MA4/02', gasType: 'MA4' }),
+      makeItem({ id: 'm2', tuNo: 'T5/7F/AVSU701/TU/VAC/01', gasType: 'VAC' }),
+      makeItem({ id: 'm3', tuNo: 'T5/7F/AVSU701/TU/OXY/02', gasType: 'OXY' }),
+      makeItem({ id: 'm4', tuNo: 'T5/7F/AVSU701/TU/MA4/01', gasType: 'MA4' }),
+      makeItem({ id: 'm5', tuNo: 'T5/7F/AVSU701/TU/OXY/01', gasType: 'OXY' }),
+      makeItem({ id: 'm6', tuNo: 'T5/7F/AVSU701/TU/VAC/02', gasType: 'VAC' }),
+    ];
+
+    const ignoreGasAsc = filterAndSortItems(mixedGasItems, baseCriteria, 'tuNoIgnoreGas', 'asc');
+    expect(ignoreGasAsc.map((i) => i.tuNo)).toEqual([
+      'T5/7F/AVSU701/TU/OXY/01',
+      'T5/7F/AVSU701/TU/VAC/01',
+      'T5/7F/AVSU701/TU/MA4/01',
+      'T5/7F/AVSU701/TU/OXY/02',
+      'T5/7F/AVSU701/TU/VAC/02',
+      'T5/7F/AVSU701/TU/MA4/02',
+    ]);
+
+    const ignoreGasDesc = filterAndSortItems(mixedGasItems, baseCriteria, 'tuNoIgnoreGas', 'desc');
+    expect(ignoreGasDesc.map((i) => i.tuNo)).toEqual([
+      'T5/7F/AVSU701/TU/OXY/02',
+      'T5/7F/AVSU701/TU/VAC/02',
+      'T5/7F/AVSU701/TU/MA4/02',
+      'T5/7F/AVSU701/TU/OXY/01',
+      'T5/7F/AVSU701/TU/VAC/01',
+      'T5/7F/AVSU701/TU/MA4/01',
+    ]);
   });
 
   it('groups by schedule status for both Dashboard and Table views and keeps null onTimeRate last', () => {

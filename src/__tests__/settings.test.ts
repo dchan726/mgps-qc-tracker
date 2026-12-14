@@ -103,7 +103,7 @@ describe('settings', () => {
       dashboardGroupBy: 'facility',
       dashboardSort: 'unknown_sort',
       tableGroupBy: 'bad_group',
-      tableSortBy: 'facility',
+      tableSortBy: 'supply',
     });
 
     expect(result.defaultTab).toBe(DEFAULT_APP_SETTINGS.defaultTab);

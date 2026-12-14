@@ -196,7 +196,7 @@ export const getDashboardSortDirectionLabel = (
 
 export const TABLE_SORT_OPTIONS: Array<{ value: TableSortBy; label: string }> = [
   { value: 'tuNo', label: 'TU 編號' },
-  { value: 'supply', label: 'AVSU' },
+  { value: 'tuNoIgnoreGas', label: 'TU 編號（無視氣體）' },
   { value: 'status', label: 'QC 狀態' },
 ];
 

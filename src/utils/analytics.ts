@@ -21,6 +21,7 @@ import {
   extractTower,
   getDimensionValue,
   getFloorSortWeight,
+  stripGasFromTuNo,
 } from './normalizers';
 import { computeScheduleStats, evaluateItemSchedule } from './schedule';
 
@@ -87,14 +88,21 @@ export const filterAndSortItems = (
           }) * factor
         );
       }
-      if (sortBy === 'supply') {
-        return (
-          cleanSupplyZone(a.supply, a.tuNo).localeCompare(
-            cleanSupplyZone(b.supply, b.tuNo),
-            undefined,
-            { numeric: true },
-          ) * factor
-        );
+      if (sortBy === 'tuNoIgnoreGas') {
+        const keyA = stripGasFromTuNo(a.tuNo, a.gasType);
+        const keyB = stripGasFromTuNo(b.tuNo, b.gasType);
+        const cmp = keyA.localeCompare(keyB, undefined, { numeric: true });
+        if (cmp !== 0) return cmp * factor;
+
+        const gasIdxA = GAS_KEYS.indexOf(a.gasType as (typeof GAS_KEYS)[number]);
+        const gasIdxB = GAS_KEYS.indexOf(b.gasType as (typeof GAS_KEYS)[number]);
+        const rankA = gasIdxA === -1 ? GAS_KEYS.length : gasIdxA;
+        const rankB = gasIdxB === -1 ? GAS_KEYS.length : gasIdxB;
+        if (rankA !== rankB) return rankA - rankB;
+
+        return String(a.tuNo || '').localeCompare(String(b.tuNo || ''), undefined, {
+          numeric: true,
+        });
       }
       if (sortBy === 'status') {
         const idxA = STATUS_KEYS.indexOf(a.status);
