@@ -50,15 +50,15 @@ export function Header({
   return (
     <header className="bg-slate-900 text-white shadow-lg sticky top-0 z-30">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 gap-2">
+        <div className="flex flex-wrap md:flex-nowrap items-center justify-between py-2.5 md:py-0 md:h-16 gap-y-2 gap-x-2">
           {/* Title & Brand */}
-          <div className="flex items-center space-x-3 min-w-0">
-            <div className="bg-gradient-to-tr from-sky-500 to-indigo-600 p-2 rounded-xl text-white font-bold shadow-md shrink-0">
-              <Activity className="w-6 h-6" />
+          <div className="flex items-center space-x-2 sm:space-x-3 min-w-0">
+            <div className="bg-gradient-to-tr from-sky-500 to-indigo-600 p-1.5 sm:p-2 rounded-xl text-white font-bold shadow-md shrink-0">
+              <Activity className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center space-x-2">
-                <h1 className="font-bold text-base sm:text-lg leading-snug tracking-wide truncate">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <h1 className="font-bold text-sm sm:text-lg leading-snug tracking-wide whitespace-nowrap">
                   MGPS 醫療氣體檢測系統
                 </h1>
                 {isSyncing ? (
@@ -81,7 +81,7 @@ export function Header({
           </div>
 
           {/* Toolbar Buttons & Role Indicator */}
-          <div className="flex items-center space-x-2 shrink-0">
+          <div className="flex items-center justify-end space-x-2 shrink-0 w-full md:w-auto">
             {/* Active Role / Inspector Badge */}
             {role === 'admin' && (
               <span className="hidden md:inline-flex items-center bg-sky-500/20 text-sky-300 border border-sky-500/30 px-2.5 py-1 rounded-lg text-xs font-semibold">
@@ -112,7 +112,7 @@ export function Header({
                 title="管理自動快照、下載或還原 JSON 備份"
               >
                 <ArchiveRestore className="w-4 h-4" />
-                <span className="hidden sm:inline">備份與還原</span>
+                <span className="hidden sm:inline md:hidden lg:inline">備份與還原</span>
                 {backupsCount > 0 && (
                   <span className="bg-indigo-500/40 text-indigo-100 px-1.5 py-0.5 rounded-full text-[10px] font-bold">
                     {backupsCount}
@@ -128,7 +128,7 @@ export function Header({
                 title="匯出完整 QC 報告成 CSV"
               >
                 <Download className="w-4 h-4" />
-                <span className="hidden sm:inline">匯出 Excel/CSV</span>
+                <span className="hidden sm:inline md:hidden lg:inline">匯出 Excel/CSV</span>
               </button>
             )}
 
@@ -139,7 +139,7 @@ export function Header({
               title="登出或切換身分"
             >
               <LogOut className="w-4 h-4" />
-              <span className="hidden sm:inline">登出</span>
+              <span className="hidden sm:inline md:hidden lg:inline">登出</span>
             </button>
           </div>
         </div>
