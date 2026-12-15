@@ -1,8 +1,14 @@
 import { GAS_KEYS, SCHEDULE_STATUS_MAP, getGasConfig, getStatusConfig } from '../config/constants';
 import type { QcPerformanceRow, QcTestCriteriaByGas, SavedQcSchedule, TuItem } from '../types/qc';
+import {
+  formatReportCell,
+  formatResultStatusLabel,
+  type DailyReportData,
+} from './dailyReport';
 import { cleanSupplyZone, sanitizeItem } from './normalizers';
 import {
   DEFAULT_HTM0201_CRITERIA,
+  formatCriterionLimit,
   formatCylinderResultsSummary,
   formatTestResultsSummary,
 } from './qcCriteria';
@@ -153,6 +159,103 @@ export const exportScheduleToCsv = (
     ? `${schedule.startDate}_${schedule.endDate}`
     : new Date().toISOString().slice(0, 10);
   triggerFileDownload(blob, `MGPS_QC_Schedule_${suffix}.csv`);
+};
+
+const escapeCsv = (val: string): string => `"${String(val || '').replace(/"/g, '""')}"`;
+
+export const exportDailyReportToCsv = (
+  report: DailyReportData,
+  startDate: string,
+  endDate: string,
+): void => {
+  const lines: string[] = [];
+  const dateRangeLabel =
+    startDate && endDate
+      ? startDate === endDate
+        ? startDate
+        : `${startDate} ~ ${endDate}`
+      : startDate || endDate || '全部日期';
+
+  lines.push([escapeCsv('MGPS 測試報告'), escapeCsv(dateRangeLabel)].join(','));
+  lines.push('');
+
+  for (const section of report.sections) {
+    if (section.formalRows.length > 0) {
+      lines.push(escapeCsv(`${section.gasName} — 正式測試 (${section.formalRows.length})`));
+      const headers = [
+        'TU 編號',
+        'AVSU',
+        '樓層',
+        '設施',
+        '測試類型',
+        ...section.formalColumns.map((c) => `${c.name} (${formatCriterionLimit(c)})`),
+        '判定',
+        '備註',
+        '檢驗人員',
+        '時間',
+      ];
+      lines.push(headers.map(escapeCsv).join(','));
+
+      for (const row of section.formalRows) {
+        const cols = [
+          row.item.tuNo,
+          row.supply,
+          row.floor,
+          row.item.facility || '',
+          row.testTypeTag,
+          ...section.formalColumns.map((c) => formatReportCell(c, row.resultsMap[c.id]).text),
+          formatResultStatusLabel(row.resultStatus),
+          row.item.remark || '',
+          row.inspector,
+          row.inspectedTimeLabel,
+        ];
+        lines.push(cols.map(escapeCsv).join(','));
+      }
+      lines.push('');
+    }
+
+    if (section.cylinderRows.length > 0) {
+      lines.push(escapeCsv(`${section.gasName} — Cylinder Test (${section.cylinderRows.length})`));
+      const headers = [
+        'TU 編號',
+        'AVSU',
+        '樓層',
+        '設施',
+        ...section.cylinderColumns.map((c) => `${c.name} (${formatCriterionLimit(c)})`),
+        '判定',
+        '備註',
+        '檢驗人員',
+        '時間',
+      ];
+      lines.push(headers.map(escapeCsv).join(','));
+
+      for (const row of section.cylinderRows) {
+        const cols = [
+          row.item.tuNo,
+          row.supply,
+          row.floor,
+          row.item.facility || '',
+          ...section.cylinderColumns.map((c) => formatReportCell(c, row.resultsMap[c.id]).text),
+          formatResultStatusLabel(row.resultStatus),
+          row.item.remark || '',
+          row.inspector,
+          row.inspectedTimeLabel,
+        ];
+        lines.push(cols.map(escapeCsv).join(','));
+      }
+      lines.push('');
+    }
+  }
+
+  const csvContent = '\uFEFF' + lines.join('\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const fileSuffix =
+    startDate && endDate
+      ? startDate === endDate
+        ? startDate
+        : `${startDate}_${endDate}`
+      : new Date().toISOString().slice(0, 10);
+  triggerFileDownload(blob, `MGPS_Daily_QC_Report_${fileSuffix}.csv`);
 };
 
 export const exportBackupToJson = (data: TuItem[]): void => {

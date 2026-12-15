@@ -52,7 +52,7 @@ export type DashboardSortBy =
 
 export type TableSortBy = 'tuNo' | 'tuNoIgnoreGas' | 'status';
 
-export type StartupTab = 'dashboard' | 'table' | 'roster' | 'upload';
+export type StartupTab = 'dashboard' | 'table' | 'report' | 'roster' | 'upload';
 export type ActiveTab = StartupTab | 'qc_stats' | 'logs' | 'settings';
 
 export type UserRole = 'admin' | 'qc' | 'guest';

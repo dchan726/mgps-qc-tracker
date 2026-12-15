@@ -12,9 +12,9 @@ export const getRolePermissions = (role: UserRole): RolePermissions => ({
   canManageRoster: role === 'admin',
   allowedTabs:
     role === 'admin'
-      ? ['dashboard', 'table', 'roster', 'upload', 'qc_stats', 'logs', 'settings']
+      ? ['dashboard', 'table', 'report', 'roster', 'upload', 'qc_stats', 'logs', 'settings']
       : role === 'qc'
-        ? ['dashboard', 'table', 'roster']
+        ? ['dashboard', 'table', 'report', 'roster']
         : ['dashboard', 'table'],
 });
 

@@ -18,7 +18,16 @@ describe('permissions', () => {
       canUseHandoverBoard: true,
       canViewRoster: true,
       canManageRoster: true,
-      allowedTabs: ['dashboard', 'table', 'roster', 'upload', 'qc_stats', 'logs', 'settings'],
+      allowedTabs: [
+        'dashboard',
+        'table',
+        'report',
+        'roster',
+        'upload',
+        'qc_stats',
+        'logs',
+        'settings',
+      ],
     });
   });
 
@@ -33,7 +42,7 @@ describe('permissions', () => {
       canUseHandoverBoard: true,
       canViewRoster: true,
       canManageRoster: false,
-      allowedTabs: ['dashboard', 'table', 'roster'],
+      allowedTabs: ['dashboard', 'table', 'report', 'roster'],
     });
   });
 

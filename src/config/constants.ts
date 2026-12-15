@@ -241,6 +241,7 @@ export const getTableSortDirectionLabel = (sortBy: TableSortBy, dir: SortDirecti
 export const DEFAULT_TAB_OPTIONS: Array<{ value: StartupTab; label: string }> = [
   { value: 'dashboard', label: '進度分析' },
   { value: 'table', label: '終端組件清單與 QC 紀錄' },
+  { value: 'report', label: '測試報告' },
   { value: 'roster', label: 'QC 排班' },
   { value: 'upload', label: '匯入檔案' },
 ];
@@ -248,6 +249,7 @@ export const DEFAULT_TAB_OPTIONS: Array<{ value: StartupTab; label: string }> = 
 export const DEFAULT_TAB_ORDER: ActiveTab[] = [
   'dashboard',
   'table',
+  'report',
   'roster',
   'upload',
   'qc_stats',
@@ -258,6 +260,7 @@ export const DEFAULT_TAB_ORDER: ActiveTab[] = [
 export const TAB_LABEL_MAP: Record<ActiveTab, string> = {
   dashboard: '進度分析',
   table: '終端組件清單與 QC 紀錄',
+  report: '測試報告',
   roster: 'QC 排班',
   upload: '匯入檔案',
   qc_stats: 'QC 統計',

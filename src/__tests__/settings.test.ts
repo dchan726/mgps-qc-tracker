@@ -124,6 +124,7 @@ describe('settings', () => {
       'roster',
       'table',
       'dashboard',
+      'report',
       'upload',
       'qc_stats',
       'logs',

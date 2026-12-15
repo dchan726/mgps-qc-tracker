@@ -14,6 +14,7 @@ import { BatchAuditModal } from './components/modals/BatchAuditModal';
 import { EditTuModal } from './components/modals/EditTuModal';
 import { ResetModal } from './components/modals/ResetModal';
 import { TuTestModal } from './components/modals/TuTestModal';
+import { DailyReportTab } from './components/report/DailyReportTab';
 import { RosterTab } from './components/roster/RosterTab';
 import { SettingsTab } from './components/settings/SettingsTab';
 import { QcStatsTab } from './components/stats/QcStatsTab';
@@ -71,6 +72,7 @@ import {
 } from './utils/analytics';
 import {
   exportBackupToJson,
+  exportDailyReportToCsv,
   exportItemsToCsv,
   exportQcStatsToCsv,
   parseBackupJsonText,
@@ -1010,8 +1012,8 @@ export function App() {
       />
 
       <main
-        className={`flex-1 w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6 ${
-          activeTab === 'table' ? 'max-w-[1600px]' : 'max-w-7xl'
+        className={`flex-1 w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6 print:max-w-none print:p-0 ${
+          activeTab === 'table' || activeTab === 'report' ? 'max-w-[1600px]' : 'max-w-7xl'
         }`}
       >
         {activeTab === 'dashboard' && <KpiGrid stats={stats} />}
@@ -1083,6 +1085,23 @@ export function App() {
             onClearRemark={handleClearRemark}
             onEditItem={setEditingItem}
             onDeleteItem={(id) => void handleDeleteItem(id)}
+          />
+        )}
+
+        {activeTab === 'report' && permissions.allowedTabs.includes('report') && (
+          <DailyReportTab
+            data={data}
+            qcCriteria={qcCriteria}
+            qcInspectors={qcInspectors}
+            role={role}
+            activeInspector={activeInspector}
+            onOpenTestModal={(item) => {
+              if (permissions.canInspect) setTestingItemId(item.id);
+            }}
+            onExportReportCsv={(reportData, startDate, endDate) => {
+              exportDailyReportToCsv(reportData, startDate, endDate);
+              showToast('已匯出測試報告 CSV', 'success');
+            }}
           />
         )}
 

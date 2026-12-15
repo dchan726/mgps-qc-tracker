@@ -6,6 +6,7 @@ import {
   CalendarDays,
   ClipboardList,
   Download,
+  FileSpreadsheet,
   FileUp,
   ListChecks,
   LogOut,
@@ -48,7 +49,7 @@ export function Header({
   onLogout,
 }: HeaderProps) {
   return (
-    <header className="bg-slate-900 text-white shadow-lg sticky top-0 z-30">
+    <header className="bg-slate-900 text-white shadow-lg sticky top-0 z-30 print:hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex flex-wrap md:flex-nowrap items-center justify-between py-2.5 md:py-0 md:h-16 gap-y-2 gap-x-2">
           {/* Title & Brand */}
@@ -172,6 +173,14 @@ export function Header({
                     <span className="bg-sky-950 text-sky-300 px-2 py-0.5 rounded-full text-[10px] font-semibold border border-sky-800">
                       {filteredCount}
                     </span>
+                  </button>
+                );
+              }
+              if (tab === 'report') {
+                return (
+                  <button key={tab} onClick={() => onTabChange('report')} className={tabClass}>
+                    <FileSpreadsheet className="w-4 h-4" />
+                    <span>測試報告</span>
                   </button>
                 );
               }
