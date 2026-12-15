@@ -31,6 +31,8 @@ export interface QcTestItemResult {
   operator?: '<=' | '=';
   verdict?: 'pass' | 'fail';
   note?: string;
+  inspectedBy?: string;
+  inspectedAt?: string;
 }
 
 export type QcTestResultsMap = Record<string, QcTestItemResult>;

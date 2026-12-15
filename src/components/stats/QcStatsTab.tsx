@@ -10,12 +10,13 @@ import {
   Users,
 } from 'lucide-react';
 import { getGasConfig } from '../../config/constants';
-import type { TuItem } from '../../types/qc';
+import type { QcTestCriteriaByGas, TuItem } from '../../types/qc';
 import { computeQcPerformanceStats } from '../../utils/analytics';
 
 interface QcStatsTabProps {
   data: TuItem[];
   qcInspectors: string[];
+  qcCriteria: QcTestCriteriaByGas;
   onExportStatsCsv: (rows: ReturnType<typeof computeQcPerformanceStats>['rows']) => void;
 }
 
@@ -24,14 +25,14 @@ const formatLocalDate = (d: Date): string => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
-export function QcStatsTab({ data, qcInspectors, onExportStatsCsv }: QcStatsTabProps) {
+export function QcStatsTab({ data, qcInspectors, qcCriteria, onExportStatsCsv }: QcStatsTabProps) {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [expandedInspectors, setExpandedInspectors] = useState<Record<string, boolean>>({});
 
   const summary = useMemo(
-    () => computeQcPerformanceStats(data, qcInspectors, { startDate, endDate }),
-    [data, qcInspectors, startDate, endDate],
+    () => computeQcPerformanceStats(data, qcInspectors, { startDate, endDate }, qcCriteria),
+    [data, qcInspectors, startDate, endDate, qcCriteria],
   );
 
   const applyPresetRange = (preset: 'all' | 'month' | '7d') => {

@@ -362,25 +362,25 @@ export const subscribeFirestoreData = (
     ),
   );
 
-  if (role === 'admin' || role === 'qc') {
-    unsubs.push(
-      onSnapshot(
-        getQcCriteriaDoc(),
-        (docSnap) => {
-          if (docSnap.exists()) {
-            const raw = docSnap.data();
-            const ver = typeof raw.version === 'number' ? raw.version : 1;
-            callbacks.onQcCriteriaUpdate(raw.criteria ?? null, ver);
-          } else {
-            callbacks.onQcCriteriaUpdate(null, QC_CRITERIA_SCHEMA_VERSION);
-          }
-        },
-        (error) => {
-          console.error('Firestore QC Criteria Listener Error:', error);
-        },
-      ),
-    );
+  unsubs.push(
+    onSnapshot(
+      getQcCriteriaDoc(),
+      (docSnap) => {
+        if (docSnap.exists()) {
+          const raw = docSnap.data();
+          const ver = typeof raw.version === 'number' ? raw.version : 1;
+          callbacks.onQcCriteriaUpdate(raw.criteria ?? null, ver);
+        } else {
+          callbacks.onQcCriteriaUpdate(null, QC_CRITERIA_SCHEMA_VERSION);
+        }
+      },
+      (error) => {
+        console.error('Firestore QC Criteria Listener Error:', error);
+      },
+    ),
+  );
 
+  if (role === 'admin' || role === 'qc') {
     unsubs.push(
       onSnapshot(
         getHandoverMessagesCollection(),

@@ -10,6 +10,7 @@ import type {
   QcPerformanceRow,
   QcPerformanceSummary,
   QcStats,
+  QcTestCriteriaByGas,
   SortDirection,
   TableGroupBy,
   TableSortBy,
@@ -23,6 +24,11 @@ import {
   getFloorSortWeight,
   stripGasFromTuNo,
 } from './normalizers';
+import {
+  DEFAULT_HTM0201_CRITERIA,
+  getCylinderOverallStatus,
+  getItemTestCounts,
+} from './qcCriteria';
 import { computeScheduleStats, evaluateItemSchedule } from './schedule';
 
 export const filterAndSortItems = (
@@ -281,11 +287,24 @@ export const pruneCascadingFilters = (
   };
 };
 
-export const computeStats = (items: TuItem[], todayDateKey?: string): QcStats => {
-  const total = items.length;
-  const completed = items.filter((d) => d.status === 'Completed').length;
-  const defect = items.filter((d) => d.status === 'Defect').length;
-  const pending = items.filter((d) => d.status === 'Pending').length;
+export const computeStats = (
+  items: TuItem[],
+  todayDateKey?: string,
+  qcCriteria: QcTestCriteriaByGas = DEFAULT_HTM0201_CRITERIA,
+): QcStats => {
+  let total = 0;
+  let completed = 0;
+  let defect = 0;
+  let pending = 0;
+
+  for (const d of items) {
+    const counts = getItemTestCounts(d, qcCriteria);
+    total += counts.total;
+    completed += counts.completed;
+    defect += counts.defect;
+    pending += counts.pending;
+  }
+
   const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
   const schedule = computeScheduleStats(items, todayDateKey);
 
@@ -298,6 +317,7 @@ export const computeGroupingAnalysis = (
   dashboardSort: DashboardSortBy,
   dashboardSortDir: SortDirection = 'desc',
   todayDateKey?: string,
+  qcCriteria: QcTestCriteriaByGas = DEFAULT_HTM0201_CRITERIA,
 ): GroupingAnalysisResult => {
   if (items.length === 0) {
     return {
@@ -348,14 +368,14 @@ export const computeGroupingAnalysis = (
     }
 
     const g = groupsMap[key];
+    const counts = getItemTestCounts(item, qcCriteria);
     g.items.push(item);
-    g.total += 1;
-    if (item.status === 'Completed') g.completed += 1;
-    else if (item.status === 'Defect') {
-      g.defect += 1;
+    g.total += counts.total;
+    g.completed += counts.completed;
+    g.defect += counts.defect;
+    g.pending += counts.pending;
+    if (counts.defect > 0) {
       g.defectsList.push(item);
-    } else {
-      g.pending += 1;
     }
 
     if (item.gasType) g.gases.add(item.gasType);
@@ -434,6 +454,7 @@ export const computeQcPerformanceStats = (
   items: TuItem[],
   rosterNames: string[] = [],
   dateRange?: { startDate?: string; endDate?: string },
+  qcCriteria: QcTestCriteriaByGas = DEFAULT_HTM0201_CRITERIA,
 ): QcPerformanceSummary => {
   const startDate = dateRange?.startDate || '';
   const endDate = dateRange?.endDate || '';
@@ -465,14 +486,18 @@ export const computeQcPerformanceStats = (
     }
   });
 
-  for (const item of items) {
-    if (!item || (item.status !== 'Completed' && item.status !== 'Defect')) continue;
-    const inspector = String(item.inspectedBy || '').trim();
-    if (!inspector) continue;
+  const recordSlot = (
+    inspectorRaw: string,
+    inspectedAt: string,
+    slotStatus: 'Completed' | 'Defect',
+    gasKey: string,
+  ) => {
+    const inspector = String(inspectorRaw || '').trim();
+    if (!inspector) return;
 
-    const dateKey = toLocalDateKey(item.inspectedAt);
-    if (startDate && (!dateKey || dateKey < startDate)) continue;
-    if (endDate && (!dateKey || dateKey > endDate)) continue;
+    const dateKey = toLocalDateKey(inspectedAt);
+    if (startDate && (!dateKey || dateKey < startDate)) return;
+    if (endDate && (!dateKey || dateKey > endDate)) return;
 
     if (!accMap[inspector]) {
       accMap[inspector] = {
@@ -486,15 +511,14 @@ export const computeQcPerformanceStats = (
     }
 
     const entry = accMap[inspector];
-    if (item.status === 'Completed') entry.completed += 1;
-    else if (item.status === 'Defect') entry.defect += 1;
+    if (slotStatus === 'Completed') entry.completed += 1;
+    else entry.defect += 1;
 
-    const gasKey = String(item.gasType || '').trim().toUpperCase() || 'OTHER';
     entry.gasCounts[gasKey] = (entry.gasCounts[gasKey] || 0) + 1;
     gasTotals[gasKey] = (gasTotals[gasKey] || 0) + 1;
 
-    if (item.inspectedAt && item.inspectedAt > entry.lastInspectedAt) {
-      entry.lastInspectedAt = item.inspectedAt;
+    if (inspectedAt && inspectedAt > entry.lastInspectedAt) {
+      entry.lastInspectedAt = inspectedAt;
     }
 
     if (dateKey) {
@@ -508,9 +532,38 @@ export const computeQcPerformanceStats = (
         };
       }
       entry.days[dateKey].total += 1;
-      if (item.status === 'Completed') entry.days[dateKey].completed += 1;
+      if (slotStatus === 'Completed') entry.days[dateKey].completed += 1;
       else entry.days[dateKey].defect += 1;
       entry.days[dateKey].gasCounts[gasKey] = (entry.days[dateKey].gasCounts[gasKey] || 0) + 1;
+    }
+  };
+
+  for (const item of items) {
+    if (!item) continue;
+    const gasKey = String(item.gasType || '').trim().toUpperCase() || 'OTHER';
+
+    if (item.status === 'Completed' || item.status === 'Defect') {
+      recordSlot(item.inspectedBy, item.inspectedAt, item.status, gasKey);
+    }
+
+    if (item.isCylinderTest) {
+      const cylStatus = getCylinderOverallStatus(item, qcCriteria);
+      if (cylStatus === 'Completed' || cylStatus === 'Defect') {
+        let cylInspector = '';
+        let cylInspectedAt = '';
+        Object.values(item.cylinderTestResults || {}).forEach((res) => {
+          if (res.inspectedBy && (!cylInspectedAt || (res.inspectedAt || '') >= cylInspectedAt)) {
+            cylInspector = res.inspectedBy;
+            cylInspectedAt = res.inspectedAt || '';
+          }
+        });
+        recordSlot(
+          cylInspector || item.inspectedBy,
+          cylInspectedAt || item.inspectedAt,
+          cylStatus,
+          gasKey,
+        );
+      }
     }
   }
 

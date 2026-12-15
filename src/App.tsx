@@ -333,7 +333,10 @@ export function App() {
 
   const existingItemIds = useMemo(() => new Set(data.map((item) => item.id)), [data]);
 
-  const stats = useMemo(() => computeStats(dashboardFilteredData), [dashboardFilteredData]);
+  const stats = useMemo(
+    () => computeStats(dashboardFilteredData, undefined, qcCriteria),
+    [dashboardFilteredData, qcCriteria],
+  );
 
   const groupingAnalysis = useMemo(
     () =>
@@ -342,8 +345,10 @@ export function App() {
         dashboardGroupBy,
         dashboardSort,
         dashboardSortDir,
+        undefined,
+        qcCriteria,
       ),
-    [dashboardFilteredData, dashboardGroupBy, dashboardSort, dashboardSortDir],
+    [dashboardFilteredData, dashboardGroupBy, dashboardSort, dashboardSortDir, qcCriteria],
   );
 
   // Handlers
@@ -1118,6 +1123,7 @@ export function App() {
           <QcStatsTab
             data={data}
             qcInspectors={qcInspectors}
+            qcCriteria={qcCriteria}
             onExportStatsCsv={(rows) => {
               exportQcStatsToCsv(rows);
               showToast('已匯出 QC 檢測統計 CSV', 'success');

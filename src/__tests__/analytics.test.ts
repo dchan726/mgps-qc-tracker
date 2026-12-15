@@ -427,4 +427,90 @@ describe('analytics', () => {
     expect(dec10Only.totalInspectedTu).toBe(2);
     expect(dec10Only.rows.find((r) => r.inspector === '陳大文')?.workDays).toBe(1);
   });
+
+  it('counts Cylinder Test TUs as 2 across KPI stats, grouping analysis, and QC performance stats', () => {
+    const items: TuItem[] = [
+      // Regular completed TU -> 1 total, 1 completed
+      makeItem({
+        id: 'c1',
+        tuNo: 'T5/7F/AVSU701/TU/OXY/01',
+        status: 'Completed',
+        inspectedBy: '陳大文',
+        inspectedAt: '2026-12-10T03:00:00.000Z',
+      }),
+      // Cylinder TU: formal Pending, Cylinder Test passed by 李小明 -> 2 total (1 completed, 1 pending)
+      makeItem({
+        id: 'c2',
+        tuNo: 'T5/7F/AVSU701/TU/OXY/02',
+        status: 'Pending',
+        isCylinderTest: true,
+        cylinderTestResults: {
+          cyl_oxy_conc: {
+            value: '99.8',
+            inspectedBy: '李小明',
+            inspectedAt: '2026-12-09T03:00:00.000Z',
+          },
+          cyl_oxy_particulate: {
+            value: 'pass',
+            inspectedBy: '李小明',
+            inspectedAt: '2026-12-09T03:00:00.000Z',
+          },
+        },
+      }),
+      // Cylinder TU: formal Completed by 陳大文, Cylinder Test failed by 李小明 -> 2 total (1 completed, 1 defect)
+      makeItem({
+        id: 'c3',
+        tuNo: 'T5/7F/AVSU701/TU/OXY/03',
+        status: 'Completed',
+        inspectedBy: '陳大文',
+        inspectedAt: '2026-12-10T05:00:00.000Z',
+        isCylinderTest: true,
+        cylinderTestResults: {
+          cyl_oxy_conc: {
+            value: '98.0',
+            inspectedBy: '李小明',
+            inspectedAt: '2026-12-09T04:00:00.000Z',
+          },
+          cyl_oxy_particulate: {
+            value: 'pass',
+            inspectedBy: '李小明',
+            inspectedAt: '2026-12-09T04:00:00.000Z',
+          },
+        },
+      }),
+    ];
+
+    const stats = computeStats(items);
+    expect(stats).toMatchObject({
+      total: 5,
+      completed: 3,
+      defect: 1,
+      pending: 1,
+      rate: 60,
+    });
+
+    const grouped = computeGroupingAnalysis(items, 'supply', 'total', 'desc');
+    expect(grouped.groups[0]).toMatchObject({
+      total: 5,
+      completed: 3,
+      defect: 1,
+      pending: 1,
+      passRate: 60,
+    });
+
+    const qcStats = computeQcPerformanceStats(items, ['陳大文', '李小明']);
+    expect(qcStats.totalInspectedTu).toBe(4);
+    expect(qcStats.rows.find((r) => r.inspector === '陳大文')).toMatchObject({
+      inspectedTotal: 2,
+      completed: 2,
+      defect: 0,
+      workDays: 1,
+    });
+    expect(qcStats.rows.find((r) => r.inspector === '李小明')).toMatchObject({
+      inspectedTotal: 2,
+      completed: 1,
+      defect: 1,
+      workDays: 1,
+    });
+  });
 });

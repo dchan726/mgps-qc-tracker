@@ -693,7 +693,31 @@ export const useQcData = (role: UserRole | null) => {
     const existing = data.find((item) => item.id === id);
     const stamp = buildInspectionStamp(actorName);
     const cleanedResults = sanitizeTestResultsMap(payload.testResults);
-    const cleanedCylinderResults = sanitizeTestResultsMap(payload.cylinderTestResults);
+    const rawCleanedCylinder = sanitizeTestResultsMap(payload.cylinderTestResults);
+    const cleanedCylinderResults = rawCleanedCylinder
+      ? Object.fromEntries(
+          Object.entries(rawCleanedCylinder).map(([k, entry]) => {
+            const prevEntry = existing?.cylinderTestResults?.[k];
+            const changed =
+              !prevEntry ||
+              prevEntry.value !== entry.value ||
+              prevEntry.verdict !== entry.verdict ||
+              prevEntry.operator !== entry.operator;
+            return [
+              k,
+              {
+                ...entry,
+                inspectedBy: changed
+                  ? stamp.inspectedBy
+                  : prevEntry?.inspectedBy || stamp.inspectedBy,
+                inspectedAt: changed
+                  ? stamp.inspectedAt
+                  : prevEntry?.inspectedAt || stamp.inspectedAt,
+              },
+            ];
+          }),
+        )
+      : undefined;
 
     setData((prev) =>
       prev.map((item) => {

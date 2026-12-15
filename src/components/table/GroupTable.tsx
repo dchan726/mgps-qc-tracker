@@ -16,7 +16,11 @@ import {
 } from '../../config/constants';
 import type { QcStatus, QcTestCriteriaByGas, TuItem } from '../../types/qc';
 import { cleanSupplyZone, normalizeTestPointKey } from '../../utils/normalizers';
-import { summarizeCylinderTests, summarizeItemTests } from '../../utils/qcCriteria';
+import {
+  getItemTestCounts,
+  summarizeCylinderTests,
+  summarizeItemTests,
+} from '../../utils/qcCriteria';
 import { evaluateItemSchedule } from '../../utils/schedule';
 
 interface GroupTableProps {
@@ -100,8 +104,14 @@ export function GroupTable({
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [openQuickRemarkId]);
-  const groupCompleted = groupItems.filter((i) => i.status === 'Completed').length;
-  const groupRate = Math.round((groupCompleted / groupItems.length) * 100);
+  let groupTotal = 0;
+  let groupCompleted = 0;
+  for (const item of groupItems) {
+    const counts = getItemTestCounts(item, qcCriteria);
+    groupTotal += counts.total;
+    groupCompleted += counts.completed;
+  }
+  const groupRate = groupTotal > 0 ? Math.round((groupCompleted / groupTotal) * 100) : 0;
   const allInGroupSelected = groupItems.every((i) => selectedIds.includes(i.id));
   const limit = visibleLimit || DEFAULT_GROUP_LIMIT;
   const visibleItems = groupItems.slice(0, limit);
@@ -131,14 +141,14 @@ export function GroupTable({
           )}
           <span className="font-bold text-slate-800 text-sm">{groupTitle}</span>
           <span className="text-xs bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full font-semibold">
-            {groupItems.length} 個點位
+            {groupTotal} 個點位
           </span>
         </div>
 
         <div className="flex items-center space-x-3">
           <div className="text-xs text-slate-500 font-medium">
             合格率: <strong className="text-emerald-700 font-bold">{groupRate}%</strong> (
-            {groupCompleted}/{groupItems.length})
+            {groupCompleted}/{groupTotal})
           </div>
           <div className="w-24 bg-slate-200 rounded-full h-2 overflow-hidden">
             <div className="bg-emerald-500 h-2" style={{ width: `${groupRate}%` }}></div>

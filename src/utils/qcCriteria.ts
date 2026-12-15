@@ -759,12 +759,16 @@ export const sanitizeTestResultsMap = (raw: unknown): QcTestResultsMap | undefin
     const note = String(e.note ?? '').trim();
     const operator = e.operator === '<=' || e.operator === '=' ? e.operator : undefined;
     const verdict = e.verdict === 'pass' || e.verdict === 'fail' ? e.verdict : undefined;
+    const inspectedBy = String(e.inspectedBy ?? '').trim();
+    const inspectedAt = String(e.inspectedAt ?? '').trim();
     if (!value && !note && !verdict) continue;
     cleaned[id] = {
       value,
       ...(operator && value ? { operator } : {}),
       ...(verdict ? { verdict } : {}),
       ...(note ? { note } : {}),
+      ...(inspectedBy ? { inspectedBy } : {}),
+      ...(inspectedAt ? { inspectedAt } : {}),
     };
     hasEntries = true;
   }
@@ -911,6 +915,54 @@ export const summarizeCylinderTests = (
   }
 
   return { total: applicable.length, tested, passed, failed };
+};
+
+/**
+ * Resolves the independent overall status of a TU's Cylinder Test slot.
+ * Returns null if the item is not flagged for Cylinder Test.
+ */
+export const getCylinderOverallStatus = (
+  item: Pick<TuItem, 'gasType' | 'isCylinderTest' | 'cylinderTestResults'>,
+  criteriaByGas: QcTestCriteriaByGas,
+): QcStatus | null => {
+  if (!item.isCylinderTest) return null;
+  const cyl = summarizeCylinderTests(item, criteriaByGas);
+  if (cyl.failed > 0) return 'Defect';
+  if (cyl.total > 0 && cyl.passed === cyl.total) return 'Completed';
+  return 'Pending';
+};
+
+export interface ItemTestSlotCounts {
+  total: number;
+  completed: number;
+  defect: number;
+  pending: number;
+  cylinderStatus: QcStatus | null;
+}
+
+/**
+ * Computes weighted test counts for a TU item:
+ * - Standard / Full Test TU = 1 test slot (formal status)
+ * - Cylinder Test TU = 2 test slots (1 formal + 1 independent Cylinder Test)
+ */
+export const getItemTestCounts = (
+  item: Pick<TuItem, 'status' | 'gasType' | 'isCylinderTest' | 'cylinderTestResults'>,
+  criteriaByGas: QcTestCriteriaByGas,
+): ItemTestSlotCounts => {
+  let total = 1;
+  let completed = item.status === 'Completed' ? 1 : 0;
+  let defect = item.status === 'Defect' ? 1 : 0;
+  let pending = item.status !== 'Completed' && item.status !== 'Defect' ? 1 : 0;
+
+  const cylinderStatus = getCylinderOverallStatus(item, criteriaByGas);
+  if (cylinderStatus !== null) {
+    total += 1;
+    if (cylinderStatus === 'Completed') completed += 1;
+    else if (cylinderStatus === 'Defect') defect += 1;
+    else pending += 1;
+  }
+
+  return { total, completed, defect, pending, cylinderStatus };
 };
 
 /**
