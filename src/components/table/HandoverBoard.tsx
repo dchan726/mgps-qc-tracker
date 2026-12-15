@@ -191,7 +191,7 @@ export function HandoverBoard({
                 value={draft}
                 onChange={(e) => onDraftChange(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="輸入交接事項（可點選下方 TU 清單捷徑直接帶入點位及備註，Ctrl+Enter 發佈）..."
+                placeholder="輸入交接事項..."
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none resize-y min-h-[56px] max-h-40 custom-scrollbar"
               />
               {draft && (

@@ -1,10 +1,11 @@
 import type React from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
   CheckCheck,
   CheckCircle2,
+  ClipboardPlus,
   Edit3,
   FlaskConical,
   X,
@@ -31,6 +32,7 @@ interface TuTestModalProps {
   qcCriteria: QcTestCriteriaByGas;
   quickRemarks: string[];
   canManageData: boolean;
+  canUseHandoverBoard: boolean;
   onClose: () => void;
   onSave: (
     id: string,
@@ -41,6 +43,7 @@ interface TuTestModalProps {
       remark: string;
     },
   ) => Promise<void>;
+  onCopyToHandover?: (item: TuItem) => void;
   onSwitchToEdit?: (item: TuItem) => void;
 }
 
@@ -49,8 +52,10 @@ export function TuTestModal({
   qcCriteria,
   quickRemarks,
   canManageData,
+  canUseHandoverBoard,
   onClose,
   onSave,
+  onCopyToHandover,
   onSwitchToEdit,
 }: TuTestModalProps) {
   const [isFullTest, setIsFullTest] = useState(false);
@@ -59,9 +64,15 @@ export function TuTestModal({
   const [manualStatusOverride, setManualStatusOverride] = useState(false);
   const [remark, setRemark] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const initializedIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!item) return;
+    if (!item) {
+      initializedIdRef.current = null;
+      return;
+    }
+    if (initializedIdRef.current === item.id) return;
+    initializedIdRef.current = item.id;
     setIsFullTest(Boolean(item.isFullTest));
     setResults(item.testResults ? { ...item.testResults } : {});
     setStatus(item.status);
@@ -494,23 +505,35 @@ export function TuTestModal({
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="font-semibold text-slate-700">檢驗備註 / 缺失細節</label>
-                  {remark && (
-                    <button
-                      type="button"
-                      onClick={() => setRemark('')}
-                      className="text-[11px] text-slate-400 hover:text-rose-600 font-medium"
-                    >
-                      清空
-                    </button>
-                  )}
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="font-semibold text-slate-700">檢驗備註</label>
+                  <div className="flex items-center space-x-3">
+                    {canUseHandoverBoard && onCopyToHandover && (
+                      <button
+                        type="button"
+                        onClick={() => onCopyToHandover({ ...item, remark })}
+                        className="inline-flex items-center space-x-1 text-[11px] text-indigo-600 hover:text-indigo-700 hover:underline font-medium"
+                      >
+                        <ClipboardPlus className="w-3.5 h-3.5" />
+                        <span>複製至交接訊息版</span>
+                      </button>
+                    )}
+                    {remark && (
+                      <button
+                        type="button"
+                        onClick={() => setRemark('')}
+                        className="text-[11px] text-slate-400 hover:text-rose-600 font-medium"
+                      >
+                        清空
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <textarea
                   rows={2}
                   value={remark}
                   onChange={(e) => setRemark(e.target.value)}
-                  placeholder="輸入缺失說明、儀器編號或補充紀錄..."
+                  placeholder="輸入備註..."
                   className="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:ring-2 focus:ring-sky-500"
                 />
                 {quickRemarks.length > 0 && (

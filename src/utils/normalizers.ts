@@ -230,16 +230,23 @@ export const getDimensionValue = (
 };
 
 /**
- * Appends a quick remark snippet to an existing remark separated by '；',
- * avoiding duplicate entries.
+ * Appends a quick remark snippet to the end of an existing remark without replacing
+ * or altering the original text, separated by '；' and avoiding exact duplicates.
  */
 export const appendQuickRemark = (currentRemark = '', snippet = ''): string => {
   const cleanSnippet = String(snippet || '').trim();
-  if (!cleanSnippet) return String(currentRemark || '');
-  const parts = String(currentRemark || '')
+  const rawCurrent = String(currentRemark || '');
+  if (!cleanSnippet) return rawCurrent;
+
+  const trimmedCurrent = rawCurrent.trimEnd();
+  if (!trimmedCurrent) return cleanSnippet;
+
+  const existingParts = trimmedCurrent
     .split(/[；;]/)
     .map((p) => p.trim())
     .filter(Boolean);
-  if (parts.includes(cleanSnippet)) return parts.join('；');
-  return [...parts, cleanSnippet].join('；');
+  if (existingParts.includes(cleanSnippet)) return trimmedCurrent;
+
+  const separator = /[；;]$/.test(trimmedCurrent) ? '' : '；';
+  return `${trimmedCurrent}${separator}${cleanSnippet}`;
 };

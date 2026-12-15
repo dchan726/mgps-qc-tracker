@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
-  ClipboardPlus,
   Edit3,
   FlaskConical,
   MessageSquarePlus,
@@ -16,11 +15,7 @@ import {
   getStatusConfig,
 } from '../../config/constants';
 import type { QcStatus, QcTestCriteriaByGas, TuItem } from '../../types/qc';
-import {
-  appendQuickRemark,
-  cleanSupplyZone,
-  normalizeTestPointKey,
-} from '../../utils/normalizers';
+import { cleanSupplyZone, normalizeTestPointKey } from '../../utils/normalizers';
 import { summarizeItemTests } from '../../utils/qcCriteria';
 import { evaluateItemSchedule } from '../../utils/schedule';
 
@@ -33,7 +28,6 @@ interface GroupTableProps {
   canInspect: boolean;
   canManageData: boolean;
   canViewInspectorName: boolean;
-  canUseHandoverBoard: boolean;
   quickRemarks: string[];
   qcCriteria: QcTestCriteriaByGas;
   onToggleCollapse: () => void;
@@ -45,8 +39,8 @@ interface GroupTableProps {
   onStatusChange: (id: string, status: QcStatus) => void;
   onRemarkChange: (id: string, remark: string) => void;
   onRemarkBlur: (id: string, remark: string) => void;
-  onApplyQuickRemark: (id: string, nextRemark: string) => void;
-  onCopyToHandover: (item: TuItem) => void;
+  onAppendQuickRemark: (id: string, snippet: string) => void;
+  onClearRemark: (id: string) => void;
   onEditItem: (item: TuItem) => void;
   onDeleteItem: (id: string) => void;
 }
@@ -74,7 +68,6 @@ export function GroupTable({
   canInspect,
   canManageData,
   canViewInspectorName,
-  canUseHandoverBoard,
   quickRemarks,
   qcCriteria,
   onToggleCollapse,
@@ -86,8 +79,8 @@ export function GroupTable({
   onStatusChange,
   onRemarkChange,
   onRemarkBlur,
-  onApplyQuickRemark,
-  onCopyToHandover,
+  onAppendQuickRemark,
+  onClearRemark,
   onEditItem,
   onDeleteItem,
 }: GroupTableProps) {
@@ -334,7 +327,7 @@ export function GroupTable({
                           {item.remark && (
                             <button
                               type="button"
-                              onClick={() => onApplyQuickRemark(item.id, '')}
+                              onClick={() => onClearRemark(item.id)}
                               className="p-1 text-slate-300 hover:text-rose-500 rounded transition shrink-0"
                               title="清空備註"
                             >
@@ -359,33 +352,20 @@ export function GroupTable({
                               <MessageSquarePlus className="w-3.5 h-3.5" />
                             </button>
                           )}
-                          {canUseHandoverBoard && (
-                            <button
-                              type="button"
-                              onClick={() => onCopyToHandover(item)}
-                              className="p-1 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded transition shrink-0"
-                              title="複製 TU 編號及備註至交接訊息版"
-                            >
-                              <ClipboardPlus className="w-3.5 h-3.5" />
-                            </button>
-                          )}
                           {openQuickRemarkId === item.id && quickRemarks.length > 0 && (
                             <div
                               ref={popoverRef}
                               className="absolute right-0 top-full mt-1 w-60 bg-white rounded-xl shadow-xl border border-slate-200 p-2 z-40 space-y-1.5 animate-fadeIn"
                             >
                               <div className="text-[10px] font-bold text-slate-500 px-1">
-                                點擊附加快捷備註
+                                快捷備註
                               </div>
                               <div className="flex flex-wrap gap-1 max-h-44 overflow-y-auto custom-scrollbar">
                                 {quickRemarks.map((msg) => (
                                   <button
                                     key={msg}
                                     type="button"
-                                    onClick={() => {
-                                      const next = appendQuickRemark(item.remark || '', msg);
-                                      onApplyQuickRemark(item.id, next);
-                                    }}
+                                    onClick={() => onAppendQuickRemark(item.id, msg)}
                                     className="px-2 py-1 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-md text-[11px] font-medium transition text-left"
                                   >
                                     + {msg}

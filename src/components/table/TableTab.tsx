@@ -1,3 +1,4 @@
+import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ClipboardPlus, Search, SearchX, X } from 'lucide-react';
 import {
@@ -19,7 +20,6 @@ import type {
 import {
   appendHandoverDraft,
   formatBatchTuHandoverSnippets,
-  formatTuHandoverSnippet,
 } from '../../utils/handover';
 import { MultiFilterBar, type MultiFilterBarProps } from '../MultiFilterBar';
 import { GroupTable } from './GroupTable';
@@ -45,6 +45,11 @@ interface TableTabProps {
   quickRemarks: string[];
   qcCriteria: QcTestCriteriaByGas;
   handoverMessages: HandoverMessage[];
+  handoverDraft: string;
+  onHandoverDraftChange: React.Dispatch<React.SetStateAction<string>>;
+  isHandoverExpanded: boolean;
+  onToggleHandoverExpanded: () => void;
+  onExpandHandover: () => void;
   onAddHandoverMessage: (content: string) => Promise<boolean>;
   onToggleHandoverResolved: (id: string) => Promise<void>;
   onToggleHandoverPinned: (id: string) => Promise<void>;
@@ -64,7 +69,8 @@ interface TableTabProps {
   onStatusChange: (id: string, status: QcStatus) => void;
   onRemarkChange: (id: string, remark: string) => void;
   onRemarkBlur: (id: string, remark: string) => void;
-  onApplyQuickRemark: (id: string, nextRemark: string) => void;
+  onAppendQuickRemark: (id: string, snippet: string) => void;
+  onClearRemark: (id: string) => void;
   onEditItem: (item: TuItem) => void;
   onDeleteItem: (id: string) => void;
 }
@@ -89,6 +95,11 @@ export function TableTab({
   quickRemarks,
   qcCriteria,
   handoverMessages,
+  handoverDraft,
+  onHandoverDraftChange,
+  isHandoverExpanded,
+  onToggleHandoverExpanded,
+  onExpandHandover,
   onAddHandoverMessage,
   onToggleHandoverResolved,
   onToggleHandoverPinned,
@@ -108,14 +119,13 @@ export function TableTab({
   onStatusChange,
   onRemarkChange,
   onRemarkBlur,
-  onApplyQuickRemark,
+  onAppendQuickRemark,
+  onClearRemark,
   onEditItem,
   onDeleteItem,
 }: TableTabProps) {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [groupLimits, setGroupLimits] = useState<Record<string, number>>({});
-  const [handoverDraft, setHandoverDraft] = useState('');
-  const [isHandoverExpanded, setIsHandoverExpanded] = useState(true);
   const selectAllRef = useRef<HTMLInputElement | null>(null);
   const handoverBoardRef = useRef<HTMLDivElement | null>(null);
   const handoverTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -144,21 +154,13 @@ export function TableTab({
   const isGroupCollapsed = (groupTitle: string): boolean =>
     groupTitle in collapsedGroups ? collapsedGroups[groupTitle] : defaultCollapsed;
 
-  const handleCopySingleToHandover = (item: TuItem) => {
-    const snippet = formatTuHandoverSnippet(item);
-    if (!snippet) return;
-    setHandoverDraft((prev) => appendHandoverDraft(prev, snippet));
-    setIsHandoverExpanded(true);
-    onNotifyHandoverCopy(`已將 ${item.tuNo} 帶入交接訊息版`);
-  };
-
   const handleCopyBatchToHandover = () => {
     const selectedItems = allFilteredItems.filter((item) => selectedIdSet.has(item.id));
     if (selectedItems.length === 0) return;
     const snippet = formatBatchTuHandoverSnippets(selectedItems);
     if (!snippet) return;
-    setHandoverDraft((prev) => appendHandoverDraft(prev, snippet));
-    setIsHandoverExpanded(true);
+    onHandoverDraftChange((prev) => appendHandoverDraft(prev, snippet));
+    onExpandHandover();
     onNotifyHandoverCopy(`已將 ${selectedItems.length} 個點位帶入交接訊息版`);
     requestAnimationFrame(() => {
       handoverBoardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -177,9 +179,9 @@ export function TableTab({
           actorName={actorName}
           messages={handoverMessages}
           draft={handoverDraft}
-          onDraftChange={setHandoverDraft}
+          onDraftChange={onHandoverDraftChange}
           isExpanded={isHandoverExpanded}
-          onToggleExpanded={() => setIsHandoverExpanded((prev) => !prev)}
+          onToggleExpanded={onToggleHandoverExpanded}
           onAddMessage={onAddHandoverMessage}
           onToggleResolved={onToggleHandoverResolved}
           onTogglePinned={onToggleHandoverPinned}
@@ -410,7 +412,6 @@ export function TableTab({
               canInspect={canInspect}
               canManageData={canManageData}
               canViewInspectorName={canViewInspectorName}
-              canUseHandoverBoard={canUseHandoverBoard}
               quickRemarks={quickRemarks}
               qcCriteria={qcCriteria}
               onToggleCollapse={() =>
@@ -434,8 +435,8 @@ export function TableTab({
               onStatusChange={onStatusChange}
               onRemarkChange={onRemarkChange}
               onRemarkBlur={onRemarkBlur}
-              onApplyQuickRemark={onApplyQuickRemark}
-              onCopyToHandover={handleCopySingleToHandover}
+              onAppendQuickRemark={onAppendQuickRemark}
+              onClearRemark={onClearRemark}
               onEditItem={onEditItem}
               onDeleteItem={onDeleteItem}
             />

@@ -75,6 +75,7 @@ import {
   exportQcStatsToCsv,
   parseBackupJsonText,
 } from './utils/exporters';
+import { appendHandoverDraft, formatTuHandoverSnippet } from './utils/handover';
 import {
   cleanSupplyZone,
   extractFloor,
@@ -118,6 +119,7 @@ export function App() {
     updateStatus,
     updateRemark,
     flushRemark,
+    appendQuickRemarkToItem,
     updateTestResults,
     batchUpdateStatus,
     batchUpdateFullTest,
@@ -198,6 +200,8 @@ export function App() {
   const [newTuForm, setNewTuForm] = useState<NewTuFormState>(INITIAL_NEW_TU_FORM);
   const [editingItem, setEditingItem] = useState<TuItem | null>(null);
   const [testingItemId, setTestingItemId] = useState<string | null>(null);
+  const [handoverDraft, setHandoverDraft] = useState('');
+  const [isHandoverExpanded, setIsHandoverExpanded] = useState(true);
   const [showResetModal, setShowResetModal] = useState(false);
   const [showBackupModal, setShowBackupModal] = useState(false);
   const [backupNote, setBackupNote] = useState('');
@@ -893,10 +897,23 @@ export function App() {
     showToast('已儲存 HTM 02-01 QC 測試準則（已同步至雲端）', 'success');
   };
 
-  const handleApplyQuickRemark = (id: string, nextRemark: string) => {
+  const handleAppendQuickRemark = (id: string, snippet: string) => {
     if (!role) return;
-    updateRemark(id, nextRemark, actorName, role);
-    flushRemark(id, nextRemark, actorName, role);
+    appendQuickRemarkToItem(id, snippet, actorName, role);
+  };
+
+  const handleClearRemark = (id: string) => {
+    if (!role) return;
+    updateRemark(id, '', actorName, role);
+    flushRemark(id, '', actorName, role);
+  };
+
+  const handleCopySingleToHandover = (item: TuItem) => {
+    const snippet = formatTuHandoverSnippet(item);
+    if (!snippet) return;
+    setHandoverDraft((prev) => appendHandoverDraft(prev, snippet));
+    setIsHandoverExpanded(true);
+    showToast(`已將 ${item.tuNo} 帶入交接訊息版`, 'info');
   };
 
   const handleAddHandoverMessage = async (content: string): Promise<boolean> => {
@@ -1008,6 +1025,11 @@ export function App() {
             quickRemarks={quickRemarks}
             qcCriteria={qcCriteria}
             handoverMessages={handoverMessages}
+            handoverDraft={handoverDraft}
+            onHandoverDraftChange={setHandoverDraft}
+            isHandoverExpanded={isHandoverExpanded}
+            onToggleHandoverExpanded={() => setIsHandoverExpanded((prev) => !prev)}
+            onExpandHandover={() => setIsHandoverExpanded(true)}
             onAddHandoverMessage={handleAddHandoverMessage}
             onToggleHandoverResolved={(id) => toggleHandoverResolved(id, actorName)}
             onToggleHandoverPinned={(id) => toggleHandoverPinned(id)}
@@ -1029,7 +1051,8 @@ export function App() {
             onStatusChange={(id, s) => void updateStatus(id, s, actorName, role)}
             onRemarkChange={(id, r) => updateRemark(id, r, actorName, role)}
             onRemarkBlur={(id, r) => flushRemark(id, r, actorName, role)}
-            onApplyQuickRemark={handleApplyQuickRemark}
+            onAppendQuickRemark={handleAppendQuickRemark}
+            onClearRemark={handleClearRemark}
             onEditItem={setEditingItem}
             onDeleteItem={(id) => void handleDeleteItem(id)}
           />
@@ -1136,8 +1159,10 @@ export function App() {
           qcCriteria={qcCriteria}
           quickRemarks={quickRemarks}
           canManageData={permissions.canManageData}
+          canUseHandoverBoard={permissions.canUseHandoverBoard}
           onClose={() => setTestingItemId(null)}
           onSave={handleSaveTestResults}
+          onCopyToHandover={handleCopySingleToHandover}
           onSwitchToEdit={permissions.canManageData ? (it) => setEditingItem(it) : undefined}
         />
       )}
@@ -1161,6 +1186,8 @@ export function App() {
             qcInspectors={qcInspectors}
             quickRemarks={quickRemarks}
             uniqueFloors={uniqueFloors}
+            canUseHandoverBoard={permissions.canUseHandoverBoard}
+            onCopyToHandover={handleCopySingleToHandover}
             onChange={setEditingItem}
             onClose={() => setEditingItem(null)}
             onSubmit={(e) => void handleSaveEditItem(e)}

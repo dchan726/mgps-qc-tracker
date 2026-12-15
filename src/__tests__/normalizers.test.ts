@@ -172,11 +172,12 @@ describe('normalizers', () => {
   });
 
   describe('appendQuickRemark', () => {
-    it('appends snippets separated by full-width semicolon without duplicates', () => {
+    it('appends snippets at the end of existing remark without altering original text or duplicating', () => {
       expect(appendQuickRemark('', '漏氣')).toBe('漏氣');
       expect(appendQuickRemark('漏氣', '壓力不足')).toBe('漏氣；壓力不足');
       expect(appendQuickRemark('漏氣；壓力不足', '漏氣')).toBe('漏氣；壓力不足');
-      expect(appendQuickRemark('漏氣; 缺標籤', '壓力不足')).toBe('漏氣；缺標籤；壓力不足');
+      expect(appendQuickRemark('漏氣; 缺標籤', '壓力不足')).toBe('漏氣; 缺標籤；壓力不足');
+      expect(appendQuickRemark('原有備註；', '漏氣')).toBe('原有備註；漏氣');
     });
   });
 });

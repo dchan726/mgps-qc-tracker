@@ -31,7 +31,7 @@ import type {
   UserRole,
 } from '../types/qc';
 import { sanitizeHandoverMessage, sortHandoverMessages } from '../utils/handover';
-import { sanitizeItem } from '../utils/normalizers';
+import { appendQuickRemark, sanitizeItem } from '../utils/normalizers';
 import { buildInspectionStamp, canDeleteHandoverMessage } from '../utils/permissions';
 import {
   DEFAULT_HTM0201_CRITERIA,
@@ -257,6 +257,8 @@ export const useQcData = (role: UserRole | null) => {
 
   const remarkTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const remarkOriginalsRef = useRef<Record<string, { tuNo: string; remark: string }>>({});
+  const dataRef = useRef<TuItem[]>(data);
+  dataRef.current = data;
 
   useEffect(() => {
     try {
@@ -557,6 +559,47 @@ export const useQcData = (role: UserRole | null) => {
       delete remarkTimersRef.current[id];
       void commitRemarkChange(id, currentRemark, buildInspectionStamp(actorName), actorRole);
     }
+  };
+
+  const appendQuickRemarkToItem = (
+    id: string,
+    snippet: string,
+    actorName: string,
+    actorRole: UserRole,
+  ) => {
+    const currentItem = dataRef.current.find((item) => item.id === id);
+    if (!currentItem) return;
+
+    if (!remarkOriginalsRef.current[id]) {
+      remarkOriginalsRef.current[id] = {
+        tuNo: currentItem.tuNo || id,
+        remark: currentItem.remark || '',
+      };
+    }
+
+    const nextRemark = appendQuickRemark(currentItem.remark || '', snippet);
+    const stamp = buildInspectionStamp(actorName);
+
+    if (remarkTimersRef.current[id]) {
+      clearTimeout(remarkTimersRef.current[id]);
+      delete remarkTimersRef.current[id];
+    }
+
+    setData((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              remark: nextRemark,
+              inspectedBy: stamp.inspectedBy,
+              inspectedAt: stamp.inspectedAt,
+              updatedAt: stamp.inspectedAt,
+            }
+          : item,
+      ),
+    );
+
+    void commitRemarkChange(id, nextRemark, stamp, actorRole);
   };
 
   const batchUpdateStatus = async (
@@ -1066,6 +1109,7 @@ export const useQcData = (role: UserRole | null) => {
     updateStatus,
     updateRemark,
     flushRemark,
+    appendQuickRemarkToItem,
     updateTestResults,
     batchUpdateStatus,
     batchUpdateFullTest,

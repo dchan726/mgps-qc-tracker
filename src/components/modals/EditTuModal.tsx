@@ -1,5 +1,5 @@
 import type React from 'react';
-import { X } from 'lucide-react';
+import { ClipboardPlus, X } from 'lucide-react';
 import { GAS_CONFIG, GAS_KEYS } from '../../config/constants';
 import type { TuItem } from '../../types/qc';
 import { appendQuickRemark } from '../../utils/normalizers';
@@ -9,6 +9,8 @@ interface EditTuModalProps {
   qcInspectors: string[];
   quickRemarks: string[];
   uniqueFloors: string[];
+  canUseHandoverBoard?: boolean;
+  onCopyToHandover?: (item: TuItem) => void;
   onChange: (next: TuItem) => void;
   onClose: () => void;
   onSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
@@ -33,6 +35,8 @@ export function EditTuModal({
   qcInspectors,
   quickRemarks,
   uniqueFloors,
+  canUseHandoverBoard = false,
+  onCopyToHandover,
   onChange,
   onClose,
   onSubmit,
@@ -121,24 +125,36 @@ export function EditTuModal({
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="font-semibold text-slate-700">檢驗備註 / 缺失細節</label>
-              {editingItem.remark && (
-                <button
-                  type="button"
-                  onClick={() => onChange({ ...editingItem, remark: '' })}
-                  className="text-[11px] text-slate-400 hover:text-rose-600 font-medium"
-                >
-                  清空
-                </button>
-              )}
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="font-semibold text-slate-700">檢驗備註</label>
+              <div className="flex items-center space-x-3">
+                {canUseHandoverBoard && onCopyToHandover && (
+                  <button
+                    type="button"
+                    onClick={() => onCopyToHandover(editingItem)}
+                    className="inline-flex items-center space-x-1 text-[11px] text-indigo-600 hover:text-indigo-700 hover:underline font-medium"
+                  >
+                    <ClipboardPlus className="w-3.5 h-3.5" />
+                    <span>複製至交接訊息版</span>
+                  </button>
+                )}
+                {editingItem.remark && (
+                  <button
+                    type="button"
+                    onClick={() => onChange({ ...editingItem, remark: '' })}
+                    className="text-[11px] text-slate-400 hover:text-rose-600 font-medium"
+                  >
+                    清空
+                  </button>
+                )}
+              </div>
             </div>
             <textarea
               rows={2}
               value={editingItem.remark || ''}
               onChange={(e) => onChange({ ...editingItem, remark: e.target.value })}
               className="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:ring-2 focus:ring-sky-500"
-              placeholder="請輸入缺失說明或量測數據..."
+              placeholder="輸入備註..."
             />
             {quickRemarks.length > 0 && (
               <div className="flex flex-wrap gap-1.5 mt-2">
