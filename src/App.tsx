@@ -53,6 +53,7 @@ import type {
   QcStatus,
   QcTestCriteriaByGas,
   QcTestResultsMap,
+  ReportColumnConfig,
   ScheduleStatus,
   SortDirection,
   TableGroupBy,
@@ -112,6 +113,7 @@ export function App() {
     qcInspectors,
     quickRemarks,
     qcCriteria,
+    reportColumns,
     handoverMessages,
     qcSchedules,
     isCloudConnected,
@@ -137,6 +139,7 @@ export function App() {
     saveInspectors,
     saveQuickRemarks,
     saveQcCriteria,
+    saveReportColumns,
     addHandoverMessage,
     toggleHandoverResolved,
     toggleHandoverPinned,
@@ -926,6 +929,11 @@ export function App() {
     showToast('已儲存 HTM 02-01 QC 測試準則（已同步至雲端）', 'success');
   };
 
+  const handleSaveReportColumns = async (next: ReportColumnConfig[]) => {
+    await saveReportColumns(next);
+    showToast('已更新測試報告欄位設定', 'success');
+  };
+
   const handleAppendQuickRemark = (id: string, snippet: string) => {
     if (!role) return;
     appendQuickRemarkToItem(id, snippet, actorName, role);
@@ -1092,6 +1100,7 @@ export function App() {
           <DailyReportTab
             data={data}
             qcCriteria={qcCriteria}
+            reportColumns={reportColumns}
             qcInspectors={qcInspectors}
             role={role}
             activeInspector={activeInspector}
@@ -1099,7 +1108,7 @@ export function App() {
               if (permissions.canInspect) setTestingItemId(item.id);
             }}
             onExportReportCsv={(reportData, startDate, endDate) => {
-              exportDailyReportToCsv(reportData, startDate, endDate);
+              exportDailyReportToCsv(reportData, startDate, endDate, reportColumns);
               showToast('已匯出測試報告 CSV', 'success');
             }}
           />
@@ -1168,11 +1177,13 @@ export function App() {
             qcInspectors={qcInspectors}
             quickRemarks={quickRemarks}
             qcCriteria={qcCriteria}
+            reportColumns={reportColumns}
             onSaveSettings={handleSaveSettings}
             onResetDefaults={handleResetDefaultSettings}
             onSaveInspectors={handleSaveInspectors}
             onSaveQuickRemarks={handleSaveQuickRemarks}
             onSaveQcCriteria={handleSaveQcCriteria}
+            onSaveReportColumns={handleSaveReportColumns}
             onRequestResetData={() => {
               if (data.length === 0) {
                 showToast('目前資料庫已為空', 'info');

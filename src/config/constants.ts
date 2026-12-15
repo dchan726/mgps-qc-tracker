@@ -8,6 +8,8 @@ import type {
   MultiFilterValues,
   NewTuFormState,
   QcStatus,
+  ReportColumnConfig,
+  ReportColumnKey,
   ScheduleStatus,
   SortDirection,
   StartupTab,
@@ -22,6 +24,7 @@ export const SETTINGS_STORAGE_KEY = 'mgps_qc_settings_v1';
 export const INSPECTORS_STORAGE_KEY = 'mgps_qc_inspectors_v1';
 export const QUICK_REMARKS_STORAGE_KEY = 'mgps_qc_quick_remarks_v1';
 export const QC_TEST_CRITERIA_STORAGE_KEY = 'mgps_qc_test_criteria_v1';
+export const REPORT_COLUMNS_STORAGE_KEY = 'mgps_qc_report_columns_v1';
 export const HANDOVER_MESSAGES_STORAGE_KEY = 'mgps_qc_handover_messages_v1';
 export const QC_SCHEDULES_STORAGE_KEY = 'mgps_qc_schedules_v1';
 export const ROSTER_PREFS_STORAGE_KEY = 'mgps_qc_roster_prefs_v1';
@@ -267,6 +270,34 @@ export const TAB_LABEL_MAP: Record<ActiveTab, string> = {
   logs: '更改紀錄',
   settings: '設定',
 };
+
+export const REPORT_COLUMN_LABELS: Record<ReportColumnKey, string> = {
+  tuNo: 'TU 編號',
+  supply: 'AVSU',
+  tower: '大樓/座',
+  floor: '樓層',
+  facility: '設施',
+  testType: '類型',
+  testItems: '測試項目',
+  verdict: '判定',
+  remark: '備註',
+  inspector: '檢驗人員',
+  time: '時間',
+};
+
+export const DEFAULT_REPORT_COLUMNS: ReportColumnConfig[] = [
+  { key: 'tuNo', visible: true },
+  { key: 'supply', visible: true },
+  { key: 'floor', visible: true },
+  { key: 'facility', visible: true },
+  { key: 'testType', visible: true },
+  { key: 'testItems', visible: true },
+  { key: 'verdict', visible: true },
+  { key: 'remark', visible: true },
+  { key: 'inspector', visible: true },
+  { key: 'time', visible: true },
+  { key: 'tower', visible: false },
+];
 
 export const EMPTY_MULTI_FILTERS: MultiFilterValues = {
   gas: [],

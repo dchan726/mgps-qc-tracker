@@ -1,9 +1,27 @@
-import { GAS_KEYS, SCHEDULE_STATUS_MAP, getGasConfig, getStatusConfig } from '../config/constants';
-import type { QcPerformanceRow, QcTestCriteriaByGas, SavedQcSchedule, TuItem } from '../types/qc';
 import {
+  DEFAULT_REPORT_COLUMNS,
+  GAS_KEYS,
+  REPORT_COLUMN_LABELS,
+  SCHEDULE_STATUS_MAP,
+  getGasConfig,
+  getStatusConfig,
+} from '../config/constants';
+import type {
+  QcPerformanceRow,
+  QcTestCriteriaByGas,
+  QcTestCriterion,
+  ReportColumnConfig,
+  SavedQcSchedule,
+  TuItem,
+} from '../types/qc';
+import {
+  formatConcentrationAverage,
   formatReportCell,
   formatResultStatusLabel,
+  sanitizeReportColumns,
+  type ColumnConcentrationAverage,
   type DailyReportData,
+  type DailyReportEntry,
 } from './dailyReport';
 import { cleanSupplyZone, sanitizeItem } from './normalizers';
 import {
@@ -167,8 +185,10 @@ export const exportDailyReportToCsv = (
   report: DailyReportData,
   startDate: string,
   endDate: string,
+  reportColumns: ReportColumnConfig[] = DEFAULT_REPORT_COLUMNS,
 ): void => {
   const lines: string[] = [];
+  const visibleColumns = sanitizeReportColumns(reportColumns).filter((c) => c.visible);
   const dateRangeLabel =
     startDate && endDate
       ? startDate === endDate
@@ -179,72 +199,140 @@ export const exportDailyReportToCsv = (
   lines.push([escapeCsv('MGPS 測試報告'), escapeCsv(dateRangeLabel)].join(','));
   lines.push('');
 
+  const appendMatrixCsv = (
+    title: string,
+    rows: DailyReportEntry[],
+    criteriaCols: QcTestCriterion[],
+    concentrationAverages: Record<string, ColumnConcentrationAverage>,
+  ) => {
+    lines.push(escapeCsv(title));
+    const headers: string[] = [];
+    for (const col of visibleColumns) {
+      if (col.key === 'testItems') {
+        criteriaCols.forEach((c) => headers.push(`${c.name} (${formatCriterionLimit(c)})`));
+      } else {
+        headers.push(REPORT_COLUMN_LABELS[col.key]);
+      }
+    }
+    lines.push(headers.map(escapeCsv).join(','));
+
+    for (const row of rows) {
+      const cells: string[] = [];
+      for (const col of visibleColumns) {
+        switch (col.key) {
+          case 'tuNo':
+            cells.push(row.item.tuNo);
+            break;
+          case 'tower':
+            cells.push(row.tower);
+            break;
+          case 'floor':
+            cells.push(row.floor);
+            break;
+          case 'supply':
+            cells.push(row.supply);
+            break;
+          case 'facility':
+            cells.push(row.item.facility || '');
+            break;
+          case 'testType':
+            cells.push(row.testTypeTag);
+            break;
+          case 'testItems':
+            criteriaCols.forEach((c) => {
+              const notApplicable =
+                row.mode === 'formal' && c.scope === 'full_test' && !row.item.isFullTest;
+              cells.push(notApplicable ? '—' : formatReportCell(c, row.resultsMap[c.id]).text);
+            });
+            break;
+          case 'verdict':
+            cells.push(formatResultStatusLabel(row.resultStatus));
+            break;
+          case 'remark':
+            cells.push(row.item.remark || '');
+            break;
+          case 'inspector':
+            cells.push(row.inspector);
+            break;
+          case 'time':
+            cells.push(row.inspectedTimeLabel);
+            break;
+        }
+      }
+      lines.push(cells.map(escapeCsv).join(','));
+    }
+
+    const hasTestItems = visibleColumns.some((c) => c.key === 'testItems');
+    if (hasTestItems && Object.keys(concentrationAverages).length > 0) {
+      const avgCells: string[] = [];
+      let placedLabel = false;
+      for (const col of visibleColumns) {
+        if (col.key === 'testItems') {
+          criteriaCols.forEach((c) => {
+            const avg = concentrationAverages[c.id];
+            avgCells.push(avg ? formatConcentrationAverage(avg.average) : '');
+          });
+        } else if (!placedLabel) {
+          avgCells.push('平均');
+          placedLabel = true;
+        } else {
+          avgCells.push('');
+        }
+      }
+      lines.push(avgCells.map(escapeCsv).join(','));
+    }
+
+    lines.push('');
+  };
+
   for (const section of report.sections) {
     if (section.formalRows.length > 0) {
-      lines.push(escapeCsv(`${section.gasName} — 正式測試 (${section.formalRows.length})`));
-      const headers = [
-        'TU 編號',
-        'AVSU',
-        '樓層',
-        '設施',
-        '測試類型',
-        ...section.formalColumns.map((c) => `${c.name} (${formatCriterionLimit(c)})`),
-        '判定',
-        '備註',
-        '檢驗人員',
-        '時間',
-      ];
-      lines.push(headers.map(escapeCsv).join(','));
-
-      for (const row of section.formalRows) {
-        const cols = [
-          row.item.tuNo,
-          row.supply,
-          row.floor,
-          row.item.facility || '',
-          row.testTypeTag,
-          ...section.formalColumns.map((c) => formatReportCell(c, row.resultsMap[c.id]).text),
-          formatResultStatusLabel(row.resultStatus),
-          row.item.remark || '',
-          row.inspector,
-          row.inspectedTimeLabel,
-        ];
-        lines.push(cols.map(escapeCsv).join(','));
-      }
-      lines.push('');
+      appendMatrixCsv(
+        `${section.gasName} — 正式測試 (${section.formalRows.length})`,
+        section.formalRows,
+        section.formalColumns,
+        section.formalConcentrationAverages,
+      );
     }
 
     if (section.cylinderRows.length > 0) {
-      lines.push(escapeCsv(`${section.gasName} — Cylinder Test (${section.cylinderRows.length})`));
-      const headers = [
-        'TU 編號',
-        'AVSU',
-        '樓層',
-        '設施',
-        ...section.cylinderColumns.map((c) => `${c.name} (${formatCriterionLimit(c)})`),
-        '判定',
-        '備註',
-        '檢驗人員',
-        '時間',
-      ];
-      lines.push(headers.map(escapeCsv).join(','));
-
-      for (const row of section.cylinderRows) {
-        const cols = [
-          row.item.tuNo,
-          row.supply,
-          row.floor,
-          row.item.facility || '',
-          ...section.cylinderColumns.map((c) => formatReportCell(c, row.resultsMap[c.id]).text),
-          formatResultStatusLabel(row.resultStatus),
-          row.item.remark || '',
-          row.inspector,
-          row.inspectedTimeLabel,
-        ];
-        lines.push(cols.map(escapeCsv).join(','));
-      }
-      lines.push('');
+      appendMatrixCsv(
+        `${section.gasName} — Cylinder Test (${section.cylinderRows.length})`,
+        section.cylinderRows,
+        section.cylinderColumns,
+        section.cylinderConcentrationAverages,
+      );
     }
+  }
+
+  if (report.concentrationSummary.length > 0) {
+    const hasCylinder = report.concentrationSummary.some((r) => r.mode === 'cylinder');
+    lines.push(escapeCsv('濃度平均數'));
+    const summaryHeaders = hasCylinder
+      ? ['氣體', '類型', '測試項目', '平均濃度', '單位', '樣本數']
+      : ['氣體', '測試項目', '平均濃度', '單位', '樣本數'];
+    lines.push(summaryHeaders.map(escapeCsv).join(','));
+
+    for (const row of report.concentrationSummary) {
+      const cols = hasCylinder
+        ? [
+            row.gasName,
+            row.mode === 'cylinder' ? 'Cylinder Test' : '正式測試',
+            row.criterionName,
+            formatConcentrationAverage(row.average),
+            row.unit,
+            String(row.count),
+          ]
+        : [
+            row.gasName,
+            row.criterionName,
+            formatConcentrationAverage(row.average),
+            row.unit,
+            String(row.count),
+          ];
+      lines.push(cols.map(escapeCsv).join(','));
+    }
+    lines.push('');
   }
 
   const csvContent = '\uFEFF' + lines.join('\n');

@@ -1,4 +1,9 @@
-import { GAS_KEYS, getGasConfig, getStatusConfig } from '../config/constants';
+import {
+  DEFAULT_REPORT_COLUMNS,
+  GAS_KEYS,
+  getGasConfig,
+  getStatusConfig,
+} from '../config/constants';
 import type {
   QcStatus,
   QcTestCriteriaByGas,
@@ -6,9 +11,11 @@ import type {
   QcTestItemResult,
   QcTestResultsMap,
   QcTestVerdict,
+  ReportColumnConfig,
+  ReportColumnKey,
   TuItem,
 } from '../types/qc';
-import { cleanSupplyZone, extractFloor, getFloorSortWeight } from './normalizers';
+import { cleanSupplyZone, extractFloor, extractTower, getFloorSortWeight } from './normalizers';
 import {
   DEFAULT_HTM0201_CRITERIA,
   evaluateTestItem,
@@ -40,6 +47,7 @@ export interface DailyReportEntry {
   mode: 'formal' | 'cylinder';
   testTypeTag: 'Full Test' | 'Cylinder Test' | '一般測試';
   gasType: string;
+  tower: string;
   floor: string;
   supply: string;
   resultStatus: QcStatus;
@@ -50,13 +58,34 @@ export interface DailyReportEntry {
   resultsMap: QcTestResultsMap;
 }
 
+export interface ColumnConcentrationAverage {
+  criterionId: string;
+  criterionName: string;
+  unit: string;
+  average: number;
+  count: number;
+}
+
+export interface ReportConcentrationSummaryRow {
+  gasType: string;
+  gasName: string;
+  mode: 'formal' | 'cylinder';
+  criterionId: string;
+  criterionName: string;
+  unit: string;
+  average: number;
+  count: number;
+}
+
 export interface GasReportSection {
   gasType: string;
   gasName: string;
   formalColumns: QcTestCriterion[];
   formalRows: DailyReportEntry[];
+  formalConcentrationAverages: Record<string, ColumnConcentrationAverage>;
   cylinderColumns: QcTestCriterion[];
   cylinderRows: DailyReportEntry[];
+  cylinderConcentrationAverages: Record<string, ColumnConcentrationAverage>;
   totalCount: number;
   completedCount: number;
   defectCount: number;
@@ -65,6 +94,7 @@ export interface GasReportSection {
 
 export interface DailyReportData {
   sections: GasReportSection[];
+  concentrationSummary: ReportConcentrationSummaryRow[];
   totalCount: number;
   completedCount: number;
   defectCount: number;
@@ -76,6 +106,91 @@ export interface DailyReportData {
   availableFloors: string[];
   availableSupplies: string[];
 }
+
+const VALID_REPORT_COLUMN_KEYS = new Set<string>(DEFAULT_REPORT_COLUMNS.map((c) => c.key));
+
+export const cloneReportColumns = (cols: ReportColumnConfig[]): ReportColumnConfig[] =>
+  cols.map((c) => ({ ...c }));
+
+export const sanitizeReportColumns = (raw: unknown): ReportColumnConfig[] => {
+  const result: ReportColumnConfig[] = [];
+  const seen = new Set<ReportColumnKey>();
+
+  if (Array.isArray(raw)) {
+    raw.forEach((entry) => {
+      if (!entry || typeof entry !== 'object') return;
+      const e = entry as Record<string, unknown>;
+      const key = String(e.key || '');
+      if (!VALID_REPORT_COLUMN_KEYS.has(key)) return;
+      const colKey = key as ReportColumnKey;
+      if (seen.has(colKey)) return;
+      seen.add(colKey);
+      result.push({ key: colKey, visible: Boolean(e.visible) });
+    });
+  }
+
+  DEFAULT_REPORT_COLUMNS.forEach((def) => {
+    if (!seen.has(def.key)) {
+      seen.add(def.key);
+      result.push({ ...def });
+    }
+  });
+
+  if (!result.some((c) => c.visible)) {
+    const tuCol = result.find((c) => c.key === 'tuNo') || result[0];
+    if (tuCol) tuCol.visible = true;
+  }
+
+  return result;
+};
+
+export const isConcentrationCriterion = (criterion: QcTestCriterion): boolean => {
+  if (criterion.inputType !== 'number') return false;
+  if (criterion.scope === 'full_test') return false;
+  const name = String(criterion.name || '');
+  const unit = String(criterion.unit || '');
+  return name.includes('濃度') || /conc/i.test(name) || unit.includes('%');
+};
+
+export const parseConcentrationNumericValue = (result?: QcTestItemResult): number | null => {
+  if (!result) return null;
+  if (result.operator === '<=') return null;
+  const raw = String(result.value ?? '').trim();
+  if (!raw || /^(?:≤|<=|<)/.test(raw)) return null;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : null;
+};
+
+export const formatConcentrationAverage = (avg: number): string => avg.toFixed(2);
+
+export const computeConcentrationAverages = (
+  rows: DailyReportEntry[],
+  columns: QcTestCriterion[],
+): Record<string, ColumnConcentrationAverage> => {
+  const map: Record<string, ColumnConcentrationAverage> = {};
+  for (const col of columns) {
+    if (!isConcentrationCriterion(col)) continue;
+    let sum = 0;
+    let count = 0;
+    for (const row of rows) {
+      const val = parseConcentrationNumericValue(row.resultsMap[col.id]);
+      if (val !== null) {
+        sum += val;
+        count += 1;
+      }
+    }
+    if (count > 0) {
+      map[col.id] = {
+        criterionId: col.id,
+        criterionName: col.name,
+        unit: col.unit || '',
+        average: sum / count,
+        count,
+      };
+    }
+  }
+  return map;
+};
 
 export const getLocalDateKeyOffset = (daysOffset = 0, baseDate: Date = new Date()): string => {
   const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + daysOffset);
@@ -162,6 +277,7 @@ export const buildDailyReport = (
   for (const item of items) {
     if (!item) continue;
     const gasType = String(item.gasType || '').trim().toUpperCase() || 'OTHER';
+    const tower = extractTower(item.tower, item.supply, item.tuNo);
     const floor = extractFloor(item.floor, item.supply, item.tuNo);
     const supply = cleanSupplyZone(item.supply, item.tuNo);
 
@@ -176,6 +292,7 @@ export const buildDailyReport = (
         mode: 'formal',
         testTypeTag: item.isFullTest ? 'Full Test' : '一般測試',
         gasType,
+        tower,
         floor,
         supply,
         resultStatus: item.status,
@@ -201,6 +318,7 @@ export const buildDailyReport = (
             mode: 'cylinder',
             testTypeTag: 'Cylinder Test',
             gasType,
+            tower,
             floor,
             supply,
             resultStatus: cylStatus,
@@ -292,6 +410,8 @@ export const buildDailyReport = (
   let fullTestCount = 0;
   let cylinderCount = 0;
 
+  const concentrationSummary: ReportConcentrationSummaryRow[] = [];
+
   const sections: GasReportSection[] = orderedSectionGases.map((gasType) => {
     const bucket = byGas[gasType];
     const formalRows = [...bucket.formal].sort(sortByTuNo);
@@ -300,6 +420,36 @@ export const buildDailyReport = (
     const hasAnyFullTest = formalRows.some((r) => Boolean(r.item.isFullTest));
     const formalColumns = getApplicableCriteria(qcCriteria, gasType, hasAnyFullTest);
     const cylinderColumns = getCylinderCriteria(qcCriteria, gasType);
+
+    const formalConcentrationAverages = computeConcentrationAverages(formalRows, formalColumns);
+    const cylinderConcentrationAverages = computeConcentrationAverages(
+      cylinderRows,
+      cylinderColumns,
+    );
+
+    const gasName = getGasConfig(gasType).name;
+    formalColumns.forEach((col) => {
+      const avg = formalConcentrationAverages[col.id];
+      if (avg) {
+        concentrationSummary.push({
+          gasType,
+          gasName,
+          mode: 'formal',
+          ...avg,
+        });
+      }
+    });
+    cylinderColumns.forEach((col) => {
+      const avg = cylinderConcentrationAverages[col.id];
+      if (avg) {
+        concentrationSummary.push({
+          gasType,
+          gasName,
+          mode: 'cylinder',
+          ...avg,
+        });
+      }
+    });
 
     const allRows = [...formalRows, ...cylinderRows];
     const secCompleted = allRows.filter((r) => r.resultStatus === 'Completed').length;
@@ -315,11 +465,13 @@ export const buildDailyReport = (
 
     return {
       gasType,
-      gasName: getGasConfig(gasType).name,
+      gasName,
       formalColumns,
       formalRows,
+      formalConcentrationAverages,
       cylinderColumns,
       cylinderRows,
+      cylinderConcentrationAverages,
       totalCount: allRows.length,
       completedCount: secCompleted,
       defectCount: secDefect,
@@ -329,6 +481,7 @@ export const buildDailyReport = (
 
   return {
     sections,
+    concentrationSummary,
     totalCount,
     completedCount,
     defectCount,

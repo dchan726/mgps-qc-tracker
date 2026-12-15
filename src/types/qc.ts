@@ -52,6 +52,24 @@ export type DashboardSortBy =
 
 export type TableSortBy = 'tuNo' | 'tuNoIgnoreGas' | 'status';
 
+export type ReportColumnKey =
+  | 'tuNo'
+  | 'tower'
+  | 'floor'
+  | 'supply'
+  | 'facility'
+  | 'testType'
+  | 'testItems'
+  | 'verdict'
+  | 'remark'
+  | 'inspector'
+  | 'time';
+
+export interface ReportColumnConfig {
+  key: ReportColumnKey;
+  visible: boolean;
+}
+
 export type StartupTab = 'dashboard' | 'table' | 'report' | 'roster' | 'upload';
 export type ActiveTab = StartupTab | 'qc_stats' | 'logs' | 'settings';
 

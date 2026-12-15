@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import {
   Download,
   FileSpreadsheet,
@@ -7,12 +7,25 @@ import {
   RotateCcw,
   UserCheck,
 } from 'lucide-react';
-import { getGasConfig, getStatusConfig } from '../../config/constants';
-import type { QcTestCriteriaByGas, QcTestCriterion, TuItem, UserRole } from '../../types/qc';
+import {
+  REPORT_COLUMN_LABELS,
+  getGasConfig,
+  getStatusConfig,
+} from '../../config/constants';
+import type {
+  QcTestCriteriaByGas,
+  QcTestCriterion,
+  ReportColumnConfig,
+  TuItem,
+  UserRole,
+} from '../../types/qc';
 import {
   buildDailyReport,
+  formatConcentrationAverage,
   formatReportCell,
   getLocalDateKeyOffset,
+  sanitizeReportColumns,
+  type ColumnConcentrationAverage,
   type DailyReportData,
   type DailyReportEntry,
   type DailyReportTestTypeFilter,
@@ -23,6 +36,7 @@ import { formatCriterionLimit } from '../../utils/qcCriteria';
 interface DailyReportTabProps {
   data: TuItem[];
   qcCriteria: QcTestCriteriaByGas;
+  reportColumns: ReportColumnConfig[];
   qcInspectors: string[];
   role: UserRole;
   activeInspector: string;
@@ -33,6 +47,7 @@ interface DailyReportTabProps {
 export function DailyReportTab({
   data,
   qcCriteria,
+  reportColumns,
   qcInspectors,
   role,
   activeInspector,
@@ -106,12 +121,23 @@ export function DailyReportTab({
         : `${startDate} ~ ${endDate}`
       : startDate || endDate || '全部日期';
 
+  const visibleColumns = useMemo(
+    () => sanitizeReportColumns(reportColumns).filter((c) => c.visible),
+    [reportColumns],
+  );
+
   const renderMatrixTable = (
     rows: DailyReportEntry[],
     columns: QcTestCriterion[],
     mode: 'formal' | 'cylinder',
+    concentrationAverages: Record<string, ColumnConcentrationAverage>,
   ) => {
-    const showTypeCol = mode === 'formal' && rows.some((r) => Boolean(r.item.isFullTest));
+    const showAverageFooter =
+      visibleColumns.some((c) => c.key === 'testItems') &&
+      Object.keys(concentrationAverages).length > 0;
+
+    let footerLabelColIndex = visibleColumns.findIndex((c) => c.key !== 'testItems');
+    if (footerLabelColIndex === -1) footerLabelColIndex = -1;
 
     return (
       <div className="overflow-x-auto custom-scrollbar print:overflow-visible">
@@ -124,23 +150,34 @@ export function DailyReportTab({
                   : 'bg-slate-50 border-slate-200 text-slate-600'
               }`}
             >
-              <th className="px-2.5 py-2 whitespace-nowrap">TU 編號</th>
-              <th className="px-2 py-2 whitespace-nowrap">AVSU</th>
-              <th className="px-2 py-2 whitespace-nowrap">樓層</th>
-              <th className="px-2 py-2">設施</th>
-              {showTypeCol && <th className="px-2 py-2 whitespace-nowrap">類型</th>}
-              {columns.map((c) => (
-                <th key={c.id} className="px-2 py-2 text-center whitespace-nowrap">
-                  <div>{c.name}</div>
-                  <div className="text-[10px] font-mono font-normal text-slate-400">
-                    {formatCriterionLimit(c)}
-                  </div>
-                </th>
-              ))}
-              <th className="px-2 py-2 text-center whitespace-nowrap">判定</th>
-              <th className="px-2 py-2">備註</th>
-              <th className="px-2 py-2 whitespace-nowrap">檢驗人員</th>
-              <th className="px-2 py-2 whitespace-nowrap">時間</th>
+              {visibleColumns.map((col) => {
+                if (col.key === 'testItems') {
+                  return (
+                    <Fragment key="testItems">
+                      {columns.map((c) => (
+                        <th key={c.id} className="px-2 py-2 text-center whitespace-nowrap">
+                          <div>{c.name}</div>
+                          <div className="text-[10px] font-mono font-normal text-slate-400">
+                            {formatCriterionLimit(c)}
+                          </div>
+                        </th>
+                      ))}
+                    </Fragment>
+                  );
+                }
+                const centered = col.key === 'verdict';
+                const wrapAllowed = col.key === 'facility' || col.key === 'remark';
+                return (
+                  <th
+                    key={col.key}
+                    className={`py-2 ${col.key === 'tuNo' ? 'px-2.5' : 'px-2'} ${
+                      centered ? 'text-center' : ''
+                    } ${wrapAllowed ? '' : 'whitespace-nowrap'}`}
+                  >
+                    {REPORT_COLUMN_LABELS[col.key]}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -155,79 +192,182 @@ export function DailyReportTab({
                     isRowDefect ? 'bg-rose-50/35 hover:bg-rose-50/60' : 'hover:bg-slate-50'
                   }`}
                 >
-                  <td className="px-2.5 py-2 font-mono font-bold text-slate-900 whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => onOpenTestModal(row.item)}
-                      className="inline-flex items-center space-x-1 text-left hover:text-sky-700 hover:underline transition group print:no-underline"
-                      title="編輯測試結果"
-                    >
-                      <span>{row.item.tuNo}</span>
-                      <FlaskConical className="w-3 h-3 text-slate-300 group-hover:text-sky-600 shrink-0 print:hidden" />
-                    </button>
-                  </td>
-                  <td className="px-2 py-2 text-slate-600 whitespace-nowrap">{row.supply}</td>
-                  <td className="px-2 py-2 text-slate-600 whitespace-nowrap">{row.floor}</td>
-                  <td className="px-2 py-2 text-slate-700 max-w-[150px] break-words">
-                    {row.item.facility || '—'}
-                  </td>
-                  {showTypeCol && (
-                    <td className="px-2 py-2 whitespace-nowrap">
-                      {row.item.isFullTest ? (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-800 border border-violet-300 font-bold">
-                          Full
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-slate-400">一般</span>
-                      )}
-                    </td>
-                  )}
-                  {columns.map((c) => {
-                    const notApplicable =
-                      mode === 'formal' && c.scope === 'full_test' && !row.item.isFullTest;
-                    if (notApplicable) {
-                      return (
-                        <td key={c.id} className="px-2 py-2 text-center text-slate-300 font-mono">
-                          —
-                        </td>
-                      );
+                  {visibleColumns.map((col) => {
+                    switch (col.key) {
+                      case 'tuNo':
+                        return (
+                          <td
+                            key="tuNo"
+                            className="px-2.5 py-2 font-mono font-bold text-slate-900 whitespace-nowrap"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onOpenTestModal(row.item)}
+                              className="inline-flex items-center space-x-1 text-left hover:text-sky-700 hover:underline transition group print:no-underline"
+                              title="編輯測試結果"
+                            >
+                              <span>{row.item.tuNo}</span>
+                              <FlaskConical className="w-3 h-3 text-slate-300 group-hover:text-sky-600 shrink-0 print:hidden" />
+                            </button>
+                          </td>
+                        );
+                      case 'tower':
+                        return (
+                          <td key="tower" className="px-2 py-2 text-slate-600 whitespace-nowrap">
+                            {row.tower || '—'}
+                          </td>
+                        );
+                      case 'supply':
+                        return (
+                          <td key="supply" className="px-2 py-2 text-slate-600 whitespace-nowrap">
+                            {row.supply}
+                          </td>
+                        );
+                      case 'floor':
+                        return (
+                          <td key="floor" className="px-2 py-2 text-slate-600 whitespace-nowrap">
+                            {row.floor}
+                          </td>
+                        );
+                      case 'facility':
+                        return (
+                          <td
+                            key="facility"
+                            className="px-2 py-2 text-slate-700 max-w-[150px] break-words"
+                          >
+                            {row.item.facility || '—'}
+                          </td>
+                        );
+                      case 'testType':
+                        return (
+                          <td key="testType" className="px-2 py-2 whitespace-nowrap">
+                            {row.mode === 'cylinder' ? (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-bold">
+                                Cylinder
+                              </span>
+                            ) : row.item.isFullTest ? (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-800 border border-violet-300 font-bold">
+                                Full
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">一般</span>
+                            )}
+                          </td>
+                        );
+                      case 'testItems':
+                        return (
+                          <Fragment key="testItems">
+                            {columns.map((c) => {
+                              const notApplicable =
+                                mode === 'formal' &&
+                                c.scope === 'full_test' &&
+                                !row.item.isFullTest;
+                              if (notApplicable) {
+                                return (
+                                  <td
+                                    key={c.id}
+                                    className="px-2 py-2 text-center text-slate-300 font-mono"
+                                  >
+                                    —
+                                  </td>
+                                );
+                              }
+                              const cell = formatReportCell(c, row.resultsMap[c.id]);
+                              return (
+                                <td
+                                  key={c.id}
+                                  className={`px-2 py-2 text-center font-mono whitespace-nowrap ${
+                                    cell.verdict === 'fail'
+                                      ? 'bg-rose-100/80 text-rose-800 font-bold'
+                                      : cell.verdict === 'pass'
+                                        ? 'text-emerald-700 font-semibold'
+                                        : 'text-slate-400'
+                                  }`}
+                                >
+                                  {cell.text}
+                                </td>
+                              );
+                            })}
+                          </Fragment>
+                        );
+                      case 'verdict':
+                        return (
+                          <td key="verdict" className="px-2 py-2 text-center whitespace-nowrap">
+                            <span
+                              className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md border ${statusCfg.badgeBg} ${statusCfg.border}`}
+                            >
+                              {statusCfg.label}
+                            </span>
+                          </td>
+                        );
+                      case 'remark':
+                        return (
+                          <td
+                            key="remark"
+                            className="px-2 py-2 text-slate-600 max-w-[160px] break-words"
+                          >
+                            {row.item.remark || '—'}
+                          </td>
+                        );
+                      case 'inspector':
+                        return (
+                          <td
+                            key="inspector"
+                            className="px-2 py-2 font-medium text-slate-700 whitespace-nowrap"
+                          >
+                            {row.inspector || '—'}
+                          </td>
+                        );
+                      case 'time':
+                        return (
+                          <td
+                            key="time"
+                            className="px-2 py-2 font-mono text-[11px] text-slate-500 whitespace-nowrap"
+                          >
+                            {row.inspectedTimeLabel}
+                          </td>
+                        );
                     }
-                    const cell = formatReportCell(c, row.resultsMap[c.id]);
-                    return (
-                      <td
-                        key={c.id}
-                        className={`px-2 py-2 text-center font-mono whitespace-nowrap ${
-                          cell.verdict === 'fail'
-                            ? 'bg-rose-100/80 text-rose-800 font-bold'
-                            : cell.verdict === 'pass'
-                              ? 'text-emerald-700 font-semibold'
-                              : 'text-slate-400'
-                        }`}
-                      >
-                        {cell.text}
-                      </td>
-                    );
                   })}
-                  <td className="px-2 py-2 text-center whitespace-nowrap">
-                    <span
-                      className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md border ${statusCfg.badgeBg} ${statusCfg.border}`}
-                    >
-                      {statusCfg.label}
-                    </span>
-                  </td>
-                  <td className="px-2 py-2 text-slate-600 max-w-[160px] break-words">
-                    {row.item.remark || '—'}
-                  </td>
-                  <td className="px-2 py-2 font-medium text-slate-700 whitespace-nowrap">
-                    {row.inspector || '—'}
-                  </td>
-                  <td className="px-2 py-2 font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                    {row.inspectedTimeLabel}
-                  </td>
                 </tr>
               );
             })}
           </tbody>
+          {showAverageFooter && (
+            <tfoot>
+              <tr className="bg-sky-50/60 border-t-2 border-slate-200 text-xs font-bold text-slate-700">
+                {visibleColumns.map((col, idx) => {
+                  if (col.key === 'testItems') {
+                    return (
+                      <Fragment key="avg-testItems">
+                        {columns.map((c) => {
+                          const avg = concentrationAverages[c.id];
+                          return (
+                            <td
+                              key={c.id}
+                              className="px-2 py-2 text-center font-mono text-sky-800 whitespace-nowrap"
+                            >
+                              {avg ? formatConcentrationAverage(avg.average) : ''}
+                            </td>
+                          );
+                        })}
+                      </Fragment>
+                    );
+                  }
+                  return (
+                    <td
+                      key={`avg-${col.key}`}
+                      className={`py-2 whitespace-nowrap ${
+                        col.key === 'tuNo' ? 'px-2.5' : 'px-2'
+                      }`}
+                    >
+                      {idx === footerLabelColIndex ? '平均' : ''}
+                    </td>
+                  );
+                })}
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
     );
@@ -523,7 +663,12 @@ export function DailyReportTab({
                         正式測試 ({section.formalRows.length})
                       </div>
                     )}
-                    {renderMatrixTable(section.formalRows, section.formalColumns, 'formal')}
+                    {renderMatrixTable(
+                      section.formalRows,
+                      section.formalColumns,
+                      'formal',
+                      section.formalConcentrationAverages,
+                    )}
                   </div>
                 )}
 
@@ -533,7 +678,12 @@ export function DailyReportTab({
                     <div className="px-4 py-1.5 bg-amber-50 border-b border-amber-200 text-[11px] font-bold text-amber-800">
                       Cylinder Test ({section.cylinderRows.length})
                     </div>
-                    {renderMatrixTable(section.cylinderRows, section.cylinderColumns, 'cylinder')}
+                    {renderMatrixTable(
+                      section.cylinderRows,
+                      section.cylinderColumns,
+                      'cylinder',
+                      section.cylinderConcentrationAverages,
+                    )}
                   </div>
                 )}
               </div>
@@ -541,6 +691,68 @@ export function DailyReportTab({
           })}
         </div>
       )}
+
+      {/* Report-End Concentration Averages Summary */}
+      {report.concentrationSummary.length > 0 && (() => {
+        const hasCylinderAvg = report.concentrationSummary.some((r) => r.mode === 'cylinder');
+        return (
+          <div className="bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden report-gas-section">
+            <div className="bg-sky-50/70 border-b border-slate-200 px-4 py-2.5 flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-800">濃度平均數</span>
+            </div>
+            <div className="overflow-x-auto custom-scrollbar print:overflow-visible">
+              <table className="w-full text-left text-xs border-collapse report-table">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                    <th className="px-4 py-2 whitespace-nowrap">氣體</th>
+                    {hasCylinderAvg && <th className="px-3 py-2 whitespace-nowrap">類型</th>}
+                    <th className="px-3 py-2 whitespace-nowrap">測試項目</th>
+                    <th className="px-3 py-2 text-right whitespace-nowrap">平均濃度</th>
+                    <th className="px-4 py-2 text-right whitespace-nowrap">樣本數</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {report.concentrationSummary.map((row) => {
+                    const gasCfg = getGasConfig(row.gasType);
+                    return (
+                      <tr key={`${row.gasType}:${row.mode}:${row.criterionId}`}>
+                        <td className="px-4 py-2 whitespace-nowrap">
+                          <span
+                            className={`px-2 py-0.5 rounded border text-xs font-bold ${gasCfg.badge}`}
+                          >
+                            {row.gasName}
+                          </span>
+                        </td>
+                        {hasCylinderAvg && (
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            {row.mode === 'cylinder' ? (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-bold">
+                                Cylinder Test
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-slate-500">正式測試</span>
+                            )}
+                          </td>
+                        )}
+                        <td className="px-3 py-2 font-medium text-slate-700 whitespace-nowrap">
+                          {row.criterionName}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono font-bold text-sky-800 whitespace-nowrap">
+                          {formatConcentrationAverage(row.average)}
+                          {row.unit ? ` ${row.unit}` : ''}
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono text-slate-500 whitespace-nowrap">
+                          {row.count}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Print-only Sign-off Block */}
       <div className="hidden print:grid grid-cols-3 gap-10 pt-10 mt-6 border-t border-slate-300 text-xs text-slate-700">

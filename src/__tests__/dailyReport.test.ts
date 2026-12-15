@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_REPORT_COLUMNS } from '../config/constants';
 import type { TuItem } from '../types/qc';
-import { buildDailyReport, formatReportCell, type DailyReportFilters } from '../utils/dailyReport';
+import {
+  buildDailyReport,
+  formatConcentrationAverage,
+  formatReportCell,
+  isConcentrationCriterion,
+  sanitizeReportColumns,
+  type DailyReportFilters,
+} from '../utils/dailyReport';
 import { DEFAULT_HTM0201_CRITERIA } from '../utils/qcCriteria';
 
 const makeItem = (overrides: Partial<TuItem>): TuItem => ({
@@ -180,5 +188,133 @@ describe('dailyReport', () => {
       text: '—',
       verdict: 'untested',
     });
+  });
+
+  it('computes per-gas concentration averages for formal and cylinder tests while excluding impurities and VAC', () => {
+    const items: TuItem[] = [
+      makeItem({
+        id: 'o1',
+        tuNo: 'T5/7F/AVSU701/TU/OXY/01',
+        gasType: 'OXY',
+        status: 'Completed',
+        inspectedBy: '陳大文',
+        inspectedAt: '2026-12-15T02:00:00.000Z',
+        testResults: { oxy_conc: { value: '99.6' } },
+      }),
+      makeItem({
+        id: 'o2',
+        tuNo: 'T5/7F/AVSU701/TU/OXY/02',
+        gasType: 'OXY',
+        status: 'Completed',
+        isFullTest: true,
+        inspectedBy: '陳大文',
+        inspectedAt: '2026-12-15T02:30:00.000Z',
+        testResults: {
+          oxy_conc: { value: '99.9' },
+          oxy_water: { value: '50', operator: '<=' },
+        },
+      }),
+      makeItem({
+        id: 'o3',
+        tuNo: 'T5/7F/AVSU701/TU/OXY/03',
+        gasType: 'OXY',
+        status: 'Completed',
+        inspectedBy: '陳大文',
+        inspectedAt: '2026-12-15T03:00:00.000Z',
+        isCylinderTest: true,
+        testResults: { oxy_conc: { value: '' } },
+        cylinderTestResults: {
+          cyl_oxy_conc: {
+            value: '99.7',
+            inspectedBy: '李小明',
+            inspectedAt: '2026-12-15T04:00:00.000Z',
+          },
+        },
+      }),
+      makeItem({
+        id: 'e1',
+        tuNo: 'T5/7F/AVSU701/TU/ENTONOX/01',
+        gasType: 'ENTONOX',
+        status: 'Completed',
+        inspectedBy: '陳大文',
+        inspectedAt: '2026-12-15T05:00:00.000Z',
+        testResults: {
+          entonox_o2: { value: '50.2' },
+          entonox_n2o: { value: '49.8' },
+        },
+      }),
+      makeItem({
+        id: 'e2',
+        tuNo: 'T5/7F/AVSU701/TU/ENTONOX/02',
+        gasType: 'ENTONOX',
+        status: 'Completed',
+        inspectedBy: '陳大文',
+        inspectedAt: '2026-12-15T05:30:00.000Z',
+        testResults: {
+          entonox_o2: { value: '49.8' },
+          entonox_n2o: { value: '50.2' },
+        },
+      }),
+      makeItem({
+        id: 'v1',
+        tuNo: 'T5/7F/AVSU701/TU/VAC/01',
+        gasType: 'VAC',
+        status: 'Completed',
+        inspectedBy: '陳大文',
+        inspectedAt: '2026-12-15T06:00:00.000Z',
+        testResults: { vac_suction_identity: { value: 'pass' } },
+      }),
+    ];
+
+    expect(isConcentrationCriterion(DEFAULT_HTM0201_CRITERIA.OXY[0])).toBe(true);
+    expect(isConcentrationCriterion(DEFAULT_HTM0201_CRITERIA.OXY[3])).toBe(false); // oxy_water (full_test)
+    expect(isConcentrationCriterion(DEFAULT_HTM0201_CRITERIA.VAC[0])).toBe(false);
+
+    const report = buildDailyReport(items, DEFAULT_HTM0201_CRITERIA, baseFilters());
+    const oxySec = report.sections.find((s) => s.gasType === 'OXY')!;
+    expect(formatConcentrationAverage(oxySec.formalConcentrationAverages.oxy_conc.average)).toBe(
+      '99.75',
+    );
+    expect(oxySec.formalConcentrationAverages.oxy_conc.count).toBe(2);
+    expect(oxySec.formalConcentrationAverages.oxy_water).toBeUndefined();
+    expect(
+      formatConcentrationAverage(oxySec.cylinderConcentrationAverages.cyl_oxy_conc.average),
+    ).toBe('99.70');
+
+    expect(
+      report.concentrationSummary.map((r) => ({
+        gasType: r.gasType,
+        mode: r.mode,
+        criterionId: r.criterionId,
+        avg: formatConcentrationAverage(r.average),
+        count: r.count,
+      })),
+    ).toEqual([
+      { gasType: 'OXY', mode: 'formal', criterionId: 'oxy_conc', avg: '99.75', count: 2 },
+      { gasType: 'OXY', mode: 'cylinder', criterionId: 'cyl_oxy_conc', avg: '99.70', count: 1 },
+      { gasType: 'ENTONOX', mode: 'formal', criterionId: 'entonox_o2', avg: '50.00', count: 2 },
+      { gasType: 'ENTONOX', mode: 'formal', criterionId: 'entonox_n2o', avg: '50.00', count: 2 },
+    ]);
+  });
+
+  it('sanitizes custom report columns, preserves order, appends missing keys, and guards against empty visibility', () => {
+    const custom = sanitizeReportColumns([
+      { key: 'facility', visible: true },
+      { key: 'tuNo', visible: true },
+      { key: 'invalid_key', visible: true },
+      { key: 'facility', visible: false },
+      { key: 'remark', visible: false },
+    ]);
+
+    expect(custom[0]).toEqual({ key: 'facility', visible: true });
+    expect(custom[1]).toEqual({ key: 'tuNo', visible: true });
+    expect(custom[2]).toEqual({ key: 'remark', visible: false });
+    expect(custom).toHaveLength(DEFAULT_REPORT_COLUMNS.length);
+
+    const allHidden = sanitizeReportColumns(
+      DEFAULT_REPORT_COLUMNS.map((c) => ({ key: c.key, visible: false })),
+    );
+    expect(allHidden.some((c) => c.visible)).toBe(true);
+    expect(allHidden.find((c) => c.key === 'tuNo')?.visible).toBe(true);
   });
 });

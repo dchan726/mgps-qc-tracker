@@ -10,6 +10,7 @@ import {
   QC_SCHEDULES_STORAGE_KEY,
   QC_TEST_CRITERIA_STORAGE_KEY,
   QUICK_REMARKS_STORAGE_KEY,
+  REPORT_COLUMNS_STORAGE_KEY,
   getStatusConfig,
 } from '../config/constants';
 import {
@@ -26,10 +27,12 @@ import type {
   QcStatus,
   QcTestCriteriaByGas,
   QcTestResultsMap,
+  ReportColumnConfig,
   SavedQcSchedule,
   TuItem,
   UserRole,
 } from '../types/qc';
+import { sanitizeReportColumns } from '../utils/dailyReport';
 import { sanitizeHandoverMessage, sortHandoverMessages } from '../utils/handover';
 import { appendQuickRemark, sanitizeItem } from '../utils/normalizers';
 import { buildInspectionStamp, canDeleteHandoverMessage } from '../utils/permissions';
@@ -211,6 +214,18 @@ const loadInitialQcCriteria = (): QcTestCriteriaByGas => {
   return cloneQcCriteria(DEFAULT_HTM0201_CRITERIA);
 };
 
+const loadInitialReportColumns = (): ReportColumnConfig[] => {
+  try {
+    const saved = localStorage.getItem(REPORT_COLUMNS_STORAGE_KEY);
+    if (saved) {
+      return sanitizeReportColumns(JSON.parse(saved));
+    }
+  } catch {
+    // ignore
+  }
+  return sanitizeReportColumns(null);
+};
+
 const loadInitialHandoverMessages = (): HandoverMessage[] => {
   try {
     const saved = localStorage.getItem(HANDOVER_MESSAGES_STORAGE_KEY);
@@ -256,6 +271,9 @@ export const useQcData = (role: UserRole | null) => {
   const [qcInspectors, setQcInspectors] = useState<string[]>(loadInitialInspectors);
   const [quickRemarks, setQuickRemarks] = useState<string[]>(loadInitialQuickRemarks);
   const [qcCriteria, setQcCriteria] = useState<QcTestCriteriaByGas>(loadInitialQcCriteria);
+  const [reportColumns, setReportColumns] = useState<ReportColumnConfig[]>(
+    loadInitialReportColumns,
+  );
   const [handoverMessages, setHandoverMessages] = useState<HandoverMessage[]>(
     loadInitialHandoverMessages,
   );
@@ -321,6 +339,14 @@ export const useQcData = (role: UserRole | null) => {
 
   useEffect(() => {
     try {
+      localStorage.setItem(REPORT_COLUMNS_STORAGE_KEY, JSON.stringify(reportColumns));
+    } catch (err) {
+      console.warn('Could not save report columns to localStorage:', err);
+    }
+  }, [reportColumns]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem(HANDOVER_MESSAGES_STORAGE_KEY, JSON.stringify(handoverMessages));
     } catch (err) {
       console.warn('Could not save handover messages to localStorage:', err);
@@ -382,6 +408,9 @@ export const useQcData = (role: UserRole | null) => {
       },
       onQcCriteriaUpdate: (rawCriteria, schemaVersion) => {
         setQcCriteria(sanitizeQcCriteria(rawCriteria, schemaVersion));
+      },
+      onReportColumnsUpdate: (rawColumns) => {
+        setReportColumns(sanitizeReportColumns(rawColumns));
       },
       onHandoverMessagesUpdate: (cloudMessages) => {
         const sanitized = sortHandoverMessages(
@@ -1010,6 +1039,18 @@ export const useQcData = (role: UserRole | null) => {
     }
   };
 
+  const saveReportColumns = async (next: ReportColumnConfig[]) => {
+    const sanitized = sanitizeReportColumns(next);
+    setReportColumns(sanitized);
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.saveReportColumns(sanitized);
+      } catch (err) {
+        console.error('Cloud save report columns failed:', err);
+      }
+    }
+  };
+
   const addHandoverMessage = async (
     content: string,
     actor: string,
@@ -1189,6 +1230,7 @@ export const useQcData = (role: UserRole | null) => {
     qcInspectors,
     quickRemarks,
     qcCriteria,
+    reportColumns,
     handoverMessages,
     qcSchedules,
     isCloudConnected,
@@ -1214,6 +1256,7 @@ export const useQcData = (role: UserRole | null) => {
     saveInspectors,
     saveQuickRemarks,
     saveQcCriteria,
+    saveReportColumns,
     addHandoverMessage,
     toggleHandoverResolved,
     toggleHandoverPinned,

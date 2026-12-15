@@ -5,6 +5,7 @@ import {
   ArrowDownAZ,
   ArrowUp,
   Check,
+  FileSpreadsheet,
   MessageSquareText,
   Plus,
   RotateCcw,
@@ -15,10 +16,12 @@ import {
 import {
   DASHBOARD_SORT_OPTIONS,
   DEFAULT_APP_SETTINGS,
+  DEFAULT_REPORT_COLUMNS,
   DEFAULT_TAB_OPTIONS,
   DEFAULT_TAB_ORDER,
   EMPTY_MULTI_FILTERS,
   GROUP_DIMENSION_OPTIONS,
+  REPORT_COLUMN_LABELS,
   TAB_LABEL_MAP,
   TABLE_SORT_OPTIONS,
   getDashboardSortDirectionLabel,
@@ -32,6 +35,7 @@ import type {
   MultiFilterValues,
   QcStatus,
   QcTestCriteriaByGas,
+  ReportColumnConfig,
   RolePermissions,
   ScheduleStatus,
   TableGroupBy,
@@ -39,6 +43,7 @@ import type {
   TuItem,
 } from '../../types/qc';
 import { computeCascadingFilterOptions, pruneCascadingFilters } from '../../utils/analytics';
+import { cloneReportColumns } from '../../utils/dailyReport';
 import { cloneAppSettings, cloneMultiFilters } from '../../utils/settings';
 import { MultiFilterBar } from '../MultiFilterBar';
 import { QcCriteriaSettings } from './QcCriteriaSettings';
@@ -50,11 +55,13 @@ interface SettingsTabProps {
   qcInspectors: string[];
   quickRemarks: string[];
   qcCriteria: QcTestCriteriaByGas;
+  reportColumns: ReportColumnConfig[];
   onSaveSettings: (next: AppSettings) => void;
   onResetDefaults: () => void;
   onSaveInspectors: (names: string[]) => Promise<void>;
   onSaveQuickRemarks: (messages: string[]) => Promise<void>;
   onSaveQcCriteria: (next: QcTestCriteriaByGas) => Promise<void>;
+  onSaveReportColumns: (next: ReportColumnConfig[]) => Promise<void>;
   onRequestResetData: () => void;
 }
 
@@ -65,11 +72,13 @@ export function SettingsTab({
   qcInspectors,
   quickRemarks,
   qcCriteria,
+  reportColumns,
   onSaveSettings,
   onResetDefaults,
   onSaveInspectors,
   onSaveQuickRemarks,
   onSaveQcCriteria,
+  onSaveReportColumns,
   onRequestResetData,
 }: SettingsTabProps) {
   const [draft, setDraft] = useState<AppSettings>(() => cloneAppSettings(settings));
@@ -133,6 +142,30 @@ export function SettingsTab({
     const next = [...quickRemarks];
     [next[index], next[target]] = [next[target], next[index]];
     await onSaveQuickRemarks(next);
+  };
+
+  const visibleReportColumnCount = reportColumns.filter((c) => c.visible).length;
+
+  const handleToggleReportColumn = async (index: number) => {
+    const current = reportColumns[index];
+    if (!current) return;
+    if (current.visible && visibleReportColumnCount <= 1) return;
+    const next = reportColumns.map((col, i) =>
+      i === index ? { ...col, visible: !col.visible } : col,
+    );
+    await onSaveReportColumns(next);
+  };
+
+  const handleMoveReportColumn = async (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= reportColumns.length) return;
+    const next = cloneReportColumns(reportColumns);
+    [next[index], next[target]] = [next[target], next[index]];
+    await onSaveReportColumns(next);
+  };
+
+  const handleResetReportColumns = async () => {
+    await onSaveReportColumns(cloneReportColumns(DEFAULT_REPORT_COLUMNS));
   };
 
   const toggleItem = <T extends string>(arr: T[], value: T): T[] =>
@@ -603,6 +636,81 @@ export function SettingsTab({
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Admin Only: Test Report Columns & Ordering */}
+      {permissions.canManageData && (
+        <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold text-slate-800 text-sm flex items-center space-x-2">
+              <FileSpreadsheet className="w-4 h-4 text-sky-600" />
+              <span>測試報告欄位與排序</span>
+              <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-semibold">
+                {visibleReportColumnCount} / {reportColumns.length}
+              </span>
+            </h3>
+            <button
+              type="button"
+              onClick={() => void handleResetReportColumns()}
+              className="flex items-center space-x-1 px-2.5 py-1 border border-slate-300 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-medium transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>恢復預設</span>
+            </button>
+          </div>
+
+          <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden max-w-md">
+            {reportColumns.map((col, idx) => {
+              const isLastVisible = col.visible && visibleReportColumnCount <= 1;
+              return (
+                <div
+                  key={col.key}
+                  className={`px-3.5 py-2.5 flex items-center justify-between text-xs transition ${
+                    col.visible ? 'bg-white hover:bg-slate-50' : 'bg-slate-50/70 hover:bg-slate-100/60'
+                  }`}
+                >
+                  <label className="flex items-center space-x-2.5 min-w-0 cursor-pointer select-none">
+                    <span className="text-[11px] font-mono text-slate-400 w-5">{idx + 1}.</span>
+                    <input
+                      type="checkbox"
+                      checked={col.visible}
+                      disabled={isLastVisible}
+                      onChange={() => void handleToggleReportColumn(idx)}
+                      className="rounded border-slate-300 text-sky-600 focus:ring-sky-500 disabled:opacity-40"
+                    />
+                    <span
+                      className={`font-semibold truncate ${
+                        col.visible ? 'text-slate-800' : 'text-slate-400 line-through'
+                      }`}
+                    >
+                      {REPORT_COLUMN_LABELS[col.key]}
+                    </span>
+                  </label>
+                  <div className="flex items-center space-x-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => void handleMoveReportColumn(idx, -1)}
+                      className="p-1 text-slate-400 hover:text-sky-600 disabled:opacity-30 rounded hover:bg-slate-100 transition"
+                      title="上移"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === reportColumns.length - 1}
+                      onClick={() => void handleMoveReportColumn(idx, 1)}
+                      className="p-1 text-slate-400 hover:text-sky-600 disabled:opacity-30 rounded hover:bg-slate-100 transition"
+                      title="下移"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

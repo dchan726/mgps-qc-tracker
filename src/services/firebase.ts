@@ -27,6 +27,7 @@ import type {
   ImportRecord,
   QcStatus,
   QcTestCriteriaByGas,
+  ReportColumnConfig,
   SavedQcSchedule,
   TuItem,
   UserRole,
@@ -221,6 +222,19 @@ const getQcCriteriaDoc = () => {
   );
 };
 
+const getReportColumnsDoc = () => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return doc(
+    dbInstance,
+    'artifacts',
+    resolvedAppId,
+    'public',
+    'data',
+    'app_config',
+    'report_columns',
+  );
+};
+
 const mapAuthErrorMessage = (err: unknown): string => {
   const code =
     err && typeof err === 'object' && 'code' in err ? String((err as { code: unknown }).code) : '';
@@ -290,6 +304,7 @@ export interface FirestoreSubscriptionCallbacks {
   onInspectorsUpdate: (names: string[]) => void;
   onQuickRemarksUpdate: (messages: string[]) => void;
   onQcCriteriaUpdate: (raw: unknown, schemaVersion?: number) => void;
+  onReportColumnsUpdate: (raw: unknown) => void;
   onHandoverMessagesUpdate: (messages: Record<string, unknown>[]) => void;
   onQcSchedulesUpdate: (schedules: Record<string, unknown>[]) => void;
   onError?: (error: unknown) => void;
@@ -381,6 +396,23 @@ export const subscribeFirestoreData = (
   );
 
   if (role === 'admin' || role === 'qc') {
+    unsubs.push(
+      onSnapshot(
+        getReportColumnsDoc(),
+        (docSnap) => {
+          if (docSnap.exists()) {
+            const raw = docSnap.data();
+            callbacks.onReportColumnsUpdate(raw.columns ?? null);
+          } else {
+            callbacks.onReportColumnsUpdate(null);
+          }
+        },
+        (error) => {
+          console.error('Firestore Report Columns Listener Error:', error);
+        },
+      ),
+    );
+
     unsubs.push(
       onSnapshot(
         getHandoverMessagesCollection(),
@@ -543,6 +575,15 @@ export const firebaseOps = {
     await setDoc(
       getQcCriteriaDoc(),
       { criteria, version: QC_CRITERIA_SCHEMA_VERSION, updatedAt: new Date().toISOString() },
+      { merge: true },
+    );
+  },
+
+  saveReportColumns: async (columns: ReportColumnConfig[]): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance) return;
+    await setDoc(
+      getReportColumnsDoc(),
+      { columns, updatedAt: new Date().toISOString() },
       { merge: true },
     );
   },
