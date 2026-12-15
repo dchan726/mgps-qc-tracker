@@ -319,6 +319,7 @@ export const finalizePendingImport = (
   selectedIds: Set<string>,
   targetDatesById: Record<string, string>,
   fullTestIds?: Set<string>,
+  cylinderTestIds?: Set<string>,
 ): { finalItems: TuItem[]; finalRecords: ImportRecord[] } => {
   const finalItems: TuItem[] = [];
   const keptIdSet = new Set<string>();
@@ -327,7 +328,10 @@ export const finalizePendingImport = (
     if (!selectedIds.has(item.id)) continue;
     const targetDate = String(targetDatesById[item.id] ?? item.targetDate ?? '').trim();
     const isFullTest = fullTestIds ? fullTestIds.has(item.id) : Boolean(item.isFullTest);
-    const updated = sanitizeItem({ ...item, targetDate, isFullTest });
+    const isCylinderTest = cylinderTestIds
+      ? cylinderTestIds.has(item.id)
+      : Boolean(item.isCylinderTest);
+    const updated = sanitizeItem({ ...item, targetDate, isFullTest, isCylinderTest });
     if (updated) {
       finalItems.push(updated);
       keptIdSet.add(updated.id);

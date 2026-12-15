@@ -32,6 +32,7 @@ import type {
   UserRole,
 } from '../types/qc';
 import { resolveRoleFromAuthUser } from '../utils/permissions';
+import { QC_CRITERIA_SCHEMA_VERSION } from '../utils/qcCriteria';
 
 declare global {
   interface Window {
@@ -288,7 +289,7 @@ export interface FirestoreSubscriptionCallbacks {
   onChangeLogsUpdate: (logs: Record<string, unknown>[]) => void;
   onInspectorsUpdate: (names: string[]) => void;
   onQuickRemarksUpdate: (messages: string[]) => void;
-  onQcCriteriaUpdate: (raw: unknown) => void;
+  onQcCriteriaUpdate: (raw: unknown, schemaVersion?: number) => void;
   onHandoverMessagesUpdate: (messages: Record<string, unknown>[]) => void;
   onQcSchedulesUpdate: (schedules: Record<string, unknown>[]) => void;
   onError?: (error: unknown) => void;
@@ -368,9 +369,10 @@ export const subscribeFirestoreData = (
         (docSnap) => {
           if (docSnap.exists()) {
             const raw = docSnap.data();
-            callbacks.onQcCriteriaUpdate(raw.criteria ?? null);
+            const ver = typeof raw.version === 'number' ? raw.version : 1;
+            callbacks.onQcCriteriaUpdate(raw.criteria ?? null, ver);
           } else {
-            callbacks.onQcCriteriaUpdate(null);
+            callbacks.onQcCriteriaUpdate(null, QC_CRITERIA_SCHEMA_VERSION);
           }
         },
         (error) => {
@@ -462,6 +464,8 @@ export const firebaseOps = {
         ...item,
         isFullTest: Boolean(item.isFullTest),
         testResults: item.testResults || {},
+        isCylinderTest: Boolean(item.isCylinderTest),
+        cylinderTestResults: item.cylinderTestResults || {},
       },
       { merge: true },
     );
@@ -538,7 +542,7 @@ export const firebaseOps = {
     if (!authInstance?.currentUser || !dbInstance) return;
     await setDoc(
       getQcCriteriaDoc(),
-      { criteria, updatedAt: new Date().toISOString() },
+      { criteria, version: QC_CRITERIA_SCHEMA_VERSION, updatedAt: new Date().toISOString() },
       { merge: true },
     );
   },

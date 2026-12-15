@@ -291,10 +291,11 @@ describe('analytics', () => {
       gas: ['MA4'],
     });
 
-    // Filtering by fullTest separates Full Test vs Standard items
+    // Filtering by fullTest separates Full Test, Cylinder Test, and Standard items
     const mixedFullTest = [
       makeItem({ id: 'ft-1', tuNo: 'T5/7F/AVSU701/TU/OXY/01', isFullTest: true }),
       makeItem({ id: 'ft-2', tuNo: 'T5/7F/AVSU701/TU/OXY/02', isFullTest: false }),
+      makeItem({ id: 'ft-3', tuNo: 'T5/7F/AVSU701/TU/OXY/03', isCylinderTest: true }),
     ];
     const onlyFull = filterAndSortItems(
       mixedFullTest,
@@ -310,6 +311,21 @@ describe('analytics', () => {
       'tuNo',
     );
     expect(onlyFull.map((i) => i.id)).toEqual(['ft-1']);
+
+    const onlyCylinder = filterAndSortItems(
+      mixedFullTest,
+      {
+        searchQuery: '',
+        filterGas: [],
+        filterStatus: [],
+        filterFullTest: ['cylinder_test'],
+        filterSupply: [],
+        filterTower: [],
+        filterFloor: [],
+      },
+      'tuNo',
+    );
+    expect(onlyCylinder.map((i) => i.id)).toEqual(['ft-3']);
 
     const onlyStandard = filterAndSortItems(
       mixedFullTest,

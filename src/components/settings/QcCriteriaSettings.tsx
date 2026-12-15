@@ -242,6 +242,7 @@ export function QcCriteriaSettings({ qcCriteria, onSaveCriteria }: QcCriteriaSet
                 >
                   <option value="all">全部點位</option>
                   <option value="full_test">僅 Full Test</option>
+                  <option value="cylinder_test">Cylinder Test</option>
                 </select>
 
                 <select
@@ -358,6 +359,7 @@ export function QcCriteriaSettings({ qcCriteria, onSaveCriteria }: QcCriteriaSet
           >
             <option value="all">全部點位</option>
             <option value="full_test">僅 Full Test</option>
+            <option value="cylinder_test">Cylinder Test</option>
           </select>
 
           <select

@@ -275,7 +275,7 @@ export function AddTuModal({
             </div>
           )}
 
-          <div className="bg-violet-50/70 border border-violet-200 rounded-xl px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-4 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
             <label className="inline-flex items-center space-x-2 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -284,6 +284,15 @@ export function AddTuModal({
                 className="rounded text-violet-600 focus:ring-violet-500 w-4 h-4"
               />
               <span className="font-semibold text-violet-900">Full Test</span>
+            </label>
+            <label className="inline-flex items-center space-x-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={form.isCylinderTest}
+                onChange={(e) => onChange({ ...form, isCylinderTest: e.target.checked })}
+                className="rounded text-amber-600 focus:ring-amber-500 w-4 h-4"
+              />
+              <span className="font-semibold text-amber-900">Cylinder Test</span>
             </label>
           </div>
 

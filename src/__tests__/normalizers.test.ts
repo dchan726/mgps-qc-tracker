@@ -36,6 +36,10 @@ describe('normalizers', () => {
           oxy_conc: { value: '99.8' },
           empty_entry: { value: '' },
         },
+        isCylinderTest: true,
+        cylinderTestResults: {
+          cyl_oxy_conc: { value: '99.6' },
+        },
         inspectedBy: '陳大文',
         inspectedAt: '2026-12-10T10:00:00.000Z',
       });
@@ -43,6 +47,8 @@ describe('normalizers', () => {
       expect(withAudit?.inspectedAt).toBe('2026-12-10T10:00:00.000Z');
       expect(withAudit?.isFullTest).toBe(true);
       expect(withAudit?.testResults).toEqual({ oxy_conc: { value: '99.8' } });
+      expect(withAudit?.isCylinderTest).toBe(true);
+      expect(withAudit?.cylinderTestResults).toEqual({ cyl_oxy_conc: { value: '99.6' } });
     });
 
     it('automatically corrects CO2 gasType when tuNo or supply contains CO2', () => {

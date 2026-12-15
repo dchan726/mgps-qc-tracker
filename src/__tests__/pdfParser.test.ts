@@ -193,17 +193,22 @@ describe('pdfParser', () => {
       ],
     };
 
-    // Keep i-1 and i-3, uncheck i-2, assign targetDate to i-1 and i-3, mark i-1 as Full Test
+    // Keep i-1 and i-3, uncheck i-2, mark i-1 as Full Test and i-3 as Cylinder Test
     const { finalItems, finalRecords } = finalizePendingImport(
       pending,
       new Set(['i-1', 'i-3']),
       { 'i-1': '2026-12-20', 'i-3': '2026-12-28' },
       new Set(['i-1']),
+      new Set(['i-3']),
     );
 
     expect(finalItems).toHaveLength(2);
     expect(finalItems[0]).toMatchObject({ id: 'i-1', targetDate: '2026-12-20', isFullTest: true });
-    expect(finalItems[1]).toMatchObject({ id: 'i-3', targetDate: '2026-12-28' });
+    expect(finalItems[1]).toMatchObject({
+      id: 'i-3',
+      targetDate: '2026-12-28',
+      isCylinderTest: true,
+    });
     expect(finalItems[1].isFullTest).toBeUndefined();
 
     expect(finalRecords[0]).toMatchObject({

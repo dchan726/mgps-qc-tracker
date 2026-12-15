@@ -81,6 +81,26 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
       enabled: true,
       isDefault: true,
     },
+    {
+      id: 'cyl_oxy_conc',
+      name: 'O₂ 濃度',
+      scope: 'cylinder_test',
+      inputType: 'number',
+      unit: '% v/v',
+      min: 99.5,
+      max: 100,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'cyl_oxy_particulate',
+      name: '微粒檢查',
+      scope: 'cylinder_test',
+      inputType: 'pass_fail',
+      criteriaText: '無可見微粒',
+      enabled: true,
+      isDefault: true,
+    },
   ],
 
   MA4: [
@@ -176,6 +196,26 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
       unit: 'ppm',
       min: 0,
       max: 2,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'cyl_ma4_o2',
+      name: 'O₂ 濃度',
+      scope: 'cylinder_test',
+      inputType: 'number',
+      unit: '% v/v',
+      min: 20.4,
+      max: 21.4,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'cyl_ma4_particulate',
+      name: '微粒檢查',
+      scope: 'cylinder_test',
+      inputType: 'pass_fail',
+      criteriaText: '無可見微粒',
       enabled: true,
       isDefault: true,
     },
@@ -277,6 +317,26 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
       enabled: true,
       isDefault: true,
     },
+    {
+      id: 'cyl_sa7_o2',
+      name: 'O₂ 濃度',
+      scope: 'cylinder_test',
+      inputType: 'number',
+      unit: '% v/v',
+      min: 20.4,
+      max: 21.4,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'cyl_sa7_particulate',
+      name: '微粒檢查',
+      scope: 'cylinder_test',
+      inputType: 'pass_fail',
+      criteriaText: '無可見微粒',
+      enabled: true,
+      isDefault: true,
+    },
   ],
 
   N2O: [
@@ -341,6 +401,26 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
       unit: 'ppm',
       min: 0,
       max: 2,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'cyl_n2o_conc',
+      name: 'N₂O 濃度',
+      scope: 'cylinder_test',
+      inputType: 'number',
+      unit: '% v/v',
+      min: 98.0,
+      max: 100,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'cyl_n2o_particulate',
+      name: '微粒檢查',
+      scope: 'cylinder_test',
+      inputType: 'pass_fail',
+      criteriaText: '無可見微粒',
       enabled: true,
       isDefault: true,
     },
@@ -422,6 +502,37 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
       enabled: true,
       isDefault: true,
     },
+    {
+      id: 'cyl_entonox_o2',
+      name: 'O₂ 濃度',
+      scope: 'cylinder_test',
+      inputType: 'number',
+      unit: '% v/v',
+      min: 48,
+      max: 52,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'cyl_entonox_n2o',
+      name: 'N₂O 濃度',
+      scope: 'cylinder_test',
+      inputType: 'number',
+      unit: '% v/v',
+      min: 48,
+      max: 52,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'cyl_entonox_particulate',
+      name: '微粒檢查',
+      scope: 'cylinder_test',
+      inputType: 'pass_fail',
+      criteriaText: '無可見微粒',
+      enabled: true,
+      isDefault: true,
+    },
   ],
 
   CO2: [
@@ -489,6 +600,26 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
       enabled: true,
       isDefault: true,
     },
+    {
+      id: 'cyl_co2_conc',
+      name: 'CO₂ 濃度',
+      scope: 'cylinder_test',
+      inputType: 'number',
+      unit: '% v/v',
+      min: 99.5,
+      max: 100,
+      enabled: true,
+      isDefault: true,
+    },
+    {
+      id: 'cyl_co2_particulate',
+      name: '微粒檢查',
+      scope: 'cylinder_test',
+      inputType: 'pass_fail',
+      criteriaText: '無可見微粒',
+      enabled: true,
+      isDefault: true,
+    },
   ],
 
   VAC: [
@@ -504,7 +635,9 @@ export const DEFAULT_HTM0201_CRITERIA: Record<KnownGasType, QcTestCriterion[]> =
   ],
 };
 
-const VALID_SCOPES = new Set<string>(['all', 'full_test']);
+export const QC_CRITERIA_SCHEMA_VERSION = 2;
+
+const VALID_SCOPES = new Set<string>(['all', 'full_test', 'cylinder_test']);
 const VALID_INPUT_TYPES = new Set<string>(['number', 'pass_fail', 'text']);
 
 const toOptionalFiniteNumber = (val: unknown): number | undefined => {
@@ -562,13 +695,18 @@ export const sanitizeCriterion = (raw: unknown): QcTestCriterion | null => {
 
 /**
  * Sanitizes custom QC criteria loaded from Firestore / localStorage.
- * Ensures all 6 known gas keys exist (falling back to HTM 02-01 defaults if missing).
+ * Ensures all known gas keys exist and migrates legacy v1 configs by appending
+ * default cylinder_test criteria once if none are present.
  */
-export const sanitizeQcCriteria = (raw: unknown): QcTestCriteriaByGas => {
+export const sanitizeQcCriteria = (
+  raw: unknown,
+  schemaVersion?: number,
+): QcTestCriteriaByGas => {
   const defaults = cloneQcCriteria(DEFAULT_HTM0201_CRITERIA);
   if (!raw || typeof raw !== 'object') return defaults;
 
   const r = raw as Record<string, unknown>;
+  const isLegacyV1 = schemaVersion !== undefined ? schemaVersion < 2 : false;
   const out: QcTestCriteriaByGas = {};
 
   const allGasKeys = Array.from(new Set([...GAS_KEYS, ...Object.keys(r)]));
@@ -583,6 +721,19 @@ export const sanitizeQcCriteria = (raw: unknown): QcTestCriteriaByGas => {
         if (item && !seen.has(item.id)) {
           seen.add(item.id);
           cleaned.push(item);
+        }
+      }
+      if (isLegacyV1 && defaults[key]) {
+        const hasAnyCylinder = cleaned.some((c) => c.scope === 'cylinder_test');
+        if (!hasAnyCylinder) {
+          defaults[key]
+            .filter((c) => c.scope === 'cylinder_test')
+            .forEach((c) => {
+              if (!seen.has(c.id)) {
+                seen.add(c.id);
+                cleaned.push({ ...c });
+              }
+            });
         }
       }
       out[key] = cleaned;
@@ -632,6 +783,18 @@ export const getApplicableCriteria = (
   const code = String(gasType || '').toUpperCase();
   const list = criteriaByGas[code] ?? DEFAULT_HTM0201_CRITERIA[code as KnownGasType] ?? [];
   return list.filter((c) => c.enabled && (c.scope === 'all' || (c.scope === 'full_test' && isFullTest)));
+};
+
+/**
+ * Returns enabled Cylinder Test criteria for a specific gas.
+ */
+export const getCylinderCriteria = (
+  criteriaByGas: QcTestCriteriaByGas,
+  gasType: string,
+): QcTestCriterion[] => {
+  const code = String(gasType || '').toUpperCase();
+  const list = criteriaByGas[code] ?? DEFAULT_HTM0201_CRITERIA[code as KnownGasType] ?? [];
+  return list.filter((c) => c.enabled && c.scope === 'cylinder_test');
 };
 
 /**
@@ -712,6 +875,63 @@ export const summarizeItemTests = (
   return { total, tested, passed, failed, suggestedStatus };
 };
 
+export interface CylinderTestSummary {
+  total: number;
+  tested: number;
+  passed: number;
+  failed: number;
+}
+
+/**
+ * Summarizes independent Cylinder Test progress for an item.
+ */
+export const summarizeCylinderTests = (
+  item: Pick<TuItem, 'gasType' | 'isCylinderTest' | 'cylinderTestResults'>,
+  criteriaByGas: QcTestCriteriaByGas,
+): CylinderTestSummary => {
+  if (!item.isCylinderTest) {
+    return { total: 0, tested: 0, passed: 0, failed: 0 };
+  }
+  const applicable = getCylinderCriteria(criteriaByGas, item.gasType);
+  const results = item.cylinderTestResults || {};
+
+  let tested = 0;
+  let passed = 0;
+  let failed = 0;
+
+  for (const c of applicable) {
+    const verdict = evaluateTestItem(c, results[c.id]);
+    if (verdict === 'pass') {
+      tested += 1;
+      passed += 1;
+    } else if (verdict === 'fail') {
+      tested += 1;
+      failed += 1;
+    }
+  }
+
+  return { total: applicable.length, tested, passed, failed };
+};
+
+/**
+ * Computes smart suggested overall QC status combining formal tests + Cylinder Test:
+ * - Any failed item in formal or Cylinder Test -> 'Defect'
+ * - All formal items passed (total > 0) and no Cylinder failures -> 'Completed'
+ * - Cylinder Test all-pass alone does NOT mark overall status Completed
+ */
+export const getSuggestedOverallStatus = (
+  mainSummary: ItemTestSummary,
+  cylinderSummary: CylinderTestSummary,
+): QcStatus | null => {
+  if (mainSummary.failed > 0 || cylinderSummary.failed > 0) {
+    return 'Defect';
+  }
+  if (mainSummary.total > 0 && mainSummary.passed === mainSummary.total) {
+    return 'Completed';
+  }
+  return null;
+};
+
 /**
  * Formats a human-readable acceptance criterion label (e.g. "≥ 99.5 % v/v", "20.4–21.4 % v/v", "≤ 67 ppm").
  */
@@ -730,18 +950,13 @@ export const formatCriterionLimit = (c: QcTestCriterion): string => {
   return c.criteriaText || (c.inputType === 'pass_fail' ? '合格 / 不合格' : '文字紀錄');
 };
 
-/**
- * Formats recorded test results for CSV export and change logs.
- */
-export const formatTestResultsSummary = (
-  item: Pick<TuItem, 'gasType' | 'isFullTest' | 'testResults'>,
-  criteriaByGas: QcTestCriteriaByGas,
+const formatCriteriaEntries = (
+  criteria: QcTestCriterion[],
+  results: QcTestResultsMap,
 ): string => {
-  const applicable = getApplicableCriteria(criteriaByGas, item.gasType, Boolean(item.isFullTest));
-  const results = item.testResults || {};
   const parts: string[] = [];
 
-  for (const c of applicable) {
+  for (const c of criteria) {
     const res = results[c.id];
     const verdict = evaluateTestItem(c, res);
     if (verdict === 'untested' || !res) continue;
@@ -761,4 +976,27 @@ export const formatTestResultsSummary = (
   }
 
   return parts.join('; ');
+};
+
+/**
+ * Formats recorded formal test results for CSV export and change logs.
+ */
+export const formatTestResultsSummary = (
+  item: Pick<TuItem, 'gasType' | 'isFullTest' | 'testResults'>,
+  criteriaByGas: QcTestCriteriaByGas,
+): string => {
+  const applicable = getApplicableCriteria(criteriaByGas, item.gasType, Boolean(item.isFullTest));
+  return formatCriteriaEntries(applicable, item.testResults || {});
+};
+
+/**
+ * Formats recorded Cylinder Test results for CSV export and change logs.
+ */
+export const formatCylinderResultsSummary = (
+  item: Pick<TuItem, 'gasType' | 'isCylinderTest' | 'cylinderTestResults'>,
+  criteriaByGas: QcTestCriteriaByGas,
+): string => {
+  if (!item.isCylinderTest) return '';
+  const applicable = getCylinderCriteria(criteriaByGas, item.gasType);
+  return formatCriteriaEntries(applicable, item.cylinderTestResults || {});
 };

@@ -4,9 +4,13 @@ import {
   cloneQcCriteria,
   evaluateTestItem,
   formatCriterionLimit,
+  formatCylinderResultsSummary,
   formatTestResultsSummary,
   getApplicableCriteria,
+  getCylinderCriteria,
+  getSuggestedOverallStatus,
   sanitizeQcCriteria,
+  summarizeCylinderTests,
   summarizeItemTests,
 } from '../utils/qcCriteria';
 
@@ -199,5 +203,76 @@ describe('qcCriteria (HTM 02-01 2006 QC(MGPS))', () => {
     expect(summaryStr).toBe(
       'O₂ 濃度: 99.7 % v/v (合格); 微粒檢查: 合格; 水分 (H₂O): ≤ 67 ppm (合格); 一氧化碳 (CO): 2 ppm (合格)',
     );
+  });
+
+  it('supports independent Cylinder Test criteria, status suggestion rules, and legacy v1 migration', () => {
+    expect(getCylinderCriteria(DEFAULT_HTM0201_CRITERIA, 'OXY').map((c) => c.id)).toEqual([
+      'cyl_oxy_conc',
+      'cyl_oxy_particulate',
+    ]);
+    expect(getCylinderCriteria(DEFAULT_HTM0201_CRITERIA, 'ENTONOX').map((c) => c.id)).toEqual([
+      'cyl_entonox_o2',
+      'cyl_entonox_n2o',
+      'cyl_entonox_particulate',
+    ]);
+    expect(getCylinderCriteria(DEFAULT_HTM0201_CRITERIA, 'VAC')).toEqual([]);
+
+    // Cylinder Test all-pass alone does NOT mark overall status as Completed
+    const emptyMain = summarizeItemTests(
+      { gasType: 'OXY', isFullTest: false, testResults: {} },
+      DEFAULT_HTM0201_CRITERIA,
+    );
+    const passedCyl = summarizeCylinderTests(
+      {
+        gasType: 'OXY',
+        isCylinderTest: true,
+        cylinderTestResults: {
+          cyl_oxy_conc: { value: '99.8' },
+          cyl_oxy_particulate: { value: 'pass' },
+        },
+      },
+      DEFAULT_HTM0201_CRITERIA,
+    );
+    expect(passedCyl).toEqual({ total: 2, tested: 2, passed: 2, failed: 0 });
+    expect(getSuggestedOverallStatus(emptyMain, passedCyl)).toBeNull();
+
+    // Cylinder Test failure suggests Defect immediately
+    const failedCyl = summarizeCylinderTests(
+      {
+        gasType: 'OXY',
+        isCylinderTest: true,
+        cylinderTestResults: {
+          cyl_oxy_conc: { value: '98.0' },
+          cyl_oxy_particulate: { value: 'pass' },
+        },
+      },
+      DEFAULT_HTM0201_CRITERIA,
+    );
+    expect(failedCyl.failed).toBe(1);
+    expect(getSuggestedOverallStatus(emptyMain, failedCyl)).toBe('Defect');
+
+    // CSV summary for Cylinder Test
+    expect(
+      formatCylinderResultsSummary(
+        {
+          gasType: 'OXY',
+          isCylinderTest: true,
+          cylinderTestResults: {
+            cyl_oxy_conc: { value: '99.7' },
+            cyl_oxy_particulate: { value: 'pass' },
+          },
+        },
+        DEFAULT_HTM0201_CRITERIA,
+      ),
+    ).toBe('O₂ 濃度: 99.7 % v/v (合格); 微粒檢查: 合格');
+
+    // Legacy v1 saved criteria (no cylinder_test items) migrates by appending defaults
+    const legacyV1Oxy = DEFAULT_HTM0201_CRITERIA.OXY.filter((c) => c.scope !== 'cylinder_test');
+    const migrated = sanitizeQcCriteria({ OXY: legacyV1Oxy }, 1);
+    expect(migrated.OXY.filter((c) => c.scope === 'cylinder_test')).toHaveLength(2);
+
+    // v2 saved criteria respects deliberate deletion of cylinder_test items
+    const keptV2 = sanitizeQcCriteria({ OXY: legacyV1Oxy }, 2);
+    expect(keptV2.OXY.filter((c) => c.scope === 'cylinder_test')).toHaveLength(0);
   });
 });

@@ -47,6 +47,8 @@ export const sanitizeItem = (item: unknown): TuItem | null => {
 
   const isFullTest = Boolean(raw.isFullTest);
   const testResults = sanitizeTestResultsMap(raw.testResults);
+  const isCylinderTest = Boolean(raw.isCylinderTest);
+  const cylinderTestResults = sanitizeTestResultsMap(raw.cylinderTestResults);
 
   return {
     id: String(raw.id || `TU-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`),
@@ -65,6 +67,8 @@ export const sanitizeItem = (item: unknown): TuItem | null => {
     targetDate: String(raw.targetDate || '').trim(),
     ...(isFullTest ? { isFullTest: true } : {}),
     ...(testResults ? { testResults } : {}),
+    ...(isCylinderTest ? { isCylinderTest: true } : {}),
+    ...(cylinderTestResults ? { cylinderTestResults } : {}),
     inspectedBy: String(raw.inspectedBy || ''),
     inspectedAt: String(raw.inspectedAt || ''),
     updatedAt: String(raw.updatedAt || new Date().toISOString()),

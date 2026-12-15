@@ -5,10 +5,10 @@ export type QcStatus = 'Pending' | 'Completed' | 'Defect';
 
 export type ScheduleStatus = 'on_time' | 'delayed' | 'upcoming' | 'none';
 
-export type FullTestFilter = 'full_test' | 'standard';
+export type FullTestFilter = 'full_test' | 'cylinder_test' | 'standard';
 
 export type QcTestInputType = 'number' | 'pass_fail' | 'text';
-export type QcTestScope = 'all' | 'full_test';
+export type QcTestScope = 'all' | 'full_test' | 'cylinder_test';
 export type QcTestVerdict = 'pass' | 'fail' | 'untested';
 
 export interface QcTestCriterion {
@@ -85,6 +85,8 @@ export interface TuItem {
   targetDate: string;
   isFullTest?: boolean;
   testResults?: QcTestResultsMap;
+  isCylinderTest?: boolean;
+  cylinderTestResults?: QcTestResultsMap;
   inspectedBy: string;
   inspectedAt: string;
   updatedAt: string;
@@ -101,6 +103,7 @@ export interface NewTuFormState {
   status: QcStatus;
   targetDate: string;
   isFullTest: boolean;
+  isCylinderTest: boolean;
   remark: string;
 }
 
@@ -151,6 +154,7 @@ export type ChangeLogAction =
   | 'test_result'
   | 'batch_status'
   | 'batch_full_test'
+  | 'batch_cylinder_test'
   | 'edit_item'
   | 'batch_audit'
   | 'add_item'

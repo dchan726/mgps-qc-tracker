@@ -12,6 +12,7 @@ interface PdfImportPreviewProps {
     selectedIds: Set<string>,
     targetDatesById: Record<string, string>,
     fullTestIds: Set<string>,
+    cylinderTestIds: Set<string>,
   ) => Promise<void>;
 }
 
@@ -28,6 +29,7 @@ export function PdfImportPreview({
   );
   const [targetDatesById, setTargetDatesById] = useState<Record<string, string>>({});
   const [fullTestIds, setFullTestIds] = useState<Set<string>>(() => new Set());
+  const [cylinderTestIds, setCylinderTestIds] = useState<Set<string>>(() => new Set());
   const [batchTargetDate, setBatchTargetDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [floorFilter, setFloorFilter] = useState('all');
@@ -39,6 +41,7 @@ export function PdfImportPreview({
     setSelectedIds(new Set(pendingImport.items.map((i) => i.id)));
     setTargetDatesById({});
     setFullTestIds(new Set());
+    setCylinderTestIds(new Set());
     setBatchTargetDate('');
     setSearchQuery('');
     setFloorFilter('all');
@@ -152,6 +155,27 @@ export function PdfImportPreview({
     });
   };
 
+  const toggleCylinderTestOne = (id: string, checked: boolean) => {
+    setCylinderTestIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const handleBatchCylinderTest = (mark: boolean) => {
+    if (selectedInFiltered.length === 0) return;
+    setCylinderTestIds((prev) => {
+      const next = new Set(prev);
+      selectedInFiltered.forEach((item) => {
+        if (mark) next.add(item.id);
+        else next.delete(item.id);
+      });
+      return next;
+    });
+  };
+
   const visibleItems = filteredItems.slice(0, visibleLimit);
   const remainingCount = filteredItems.length - visibleItems.length;
   const totalSelectedCount = selectedIds.size;
@@ -165,6 +189,11 @@ export function PdfImportPreview({
   const fullTestCount = useMemo(
     () => pendingImport.items.filter((i) => selectedIds.has(i.id) && fullTestIds.has(i.id)).length,
     [pendingImport.items, selectedIds, fullTestIds],
+  );
+  const cylinderTestCount = useMemo(
+    () =>
+      pendingImport.items.filter((i) => selectedIds.has(i.id) && cylinderTestIds.has(i.id)).length,
+    [pendingImport.items, selectedIds, cylinderTestIds],
   );
 
   return (
@@ -201,6 +230,8 @@ export function PdfImportPreview({
             <span className="text-teal-700 font-medium">已設預計日期 {datedCount} 點</span>
             <span>•</span>
             <span className="text-violet-700 font-medium">Full Test {fullTestCount} 點</span>
+            <span>•</span>
+            <span className="text-amber-700 font-medium">Cylinder {cylinderTestCount} 點</span>
           </div>
         </div>
 
@@ -216,7 +247,7 @@ export function PdfImportPreview({
           <button
             type="button"
             disabled={isCommitting || totalSelectedCount === 0}
-            onClick={() => void onConfirm(selectedIds, targetDatesById, fullTestIds)}
+            onClick={() => void onConfirm(selectedIds, targetDatesById, fullTestIds, cylinderTestIds)}
             className="flex items-center space-x-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg font-bold shadow-xs transition"
           >
             <Check className="w-4 h-4" />
@@ -319,6 +350,30 @@ export function PdfImportPreview({
               取消標記
             </button>
           </div>
+
+          {/* Batch Cylinder Test Controls */}
+          <div className="flex flex-wrap items-center gap-2 bg-white border border-amber-200 rounded-xl px-3 py-2">
+            <div className="flex items-center space-x-1.5 text-amber-700 font-semibold">
+              <FlaskConical className="w-4 h-4" />
+              <span>Cylinder:</span>
+            </div>
+            <button
+              type="button"
+              disabled={selectedInFiltered.length === 0}
+              onClick={() => handleBatchCylinderTest(true)}
+              className="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white rounded-lg font-semibold transition"
+            >
+              標記已選 ({selectedInFiltered.length})
+            </button>
+            <button
+              type="button"
+              disabled={selectedInFiltered.length === 0}
+              onClick={() => handleBatchCylinderTest(false)}
+              className="px-2 py-1 text-slate-500 hover:text-rose-600 disabled:opacity-40 font-medium transition"
+            >
+              取消標記
+            </button>
+          </div>
         </div>
       </div>
 
@@ -343,6 +398,7 @@ export function PdfImportPreview({
               <th className="px-2.5 py-2.5 whitespace-nowrap">AVSU</th>
               <th className="px-2.5 py-2.5">設施 / SoA</th>
               <th className="px-2.5 py-2.5 text-center whitespace-nowrap">Full Test</th>
+              <th className="px-2.5 py-2.5 text-center whitespace-nowrap">Cylinder</th>
               <th className="px-2.5 py-2.5 whitespace-nowrap">預計完成日期</th>
             </tr>
           </thead>
@@ -351,6 +407,7 @@ export function PdfImportPreview({
               const gasCfg = getGasConfig(item.gasType);
               const isChecked = selectedIds.has(item.id);
               const isFullTest = fullTestIds.has(item.id);
+              const isCylinderTest = cylinderTestIds.has(item.id);
               const rowDate = targetDatesById[item.id] ?? item.targetDate ?? '';
               const floorLabel = extractFloor(item.floor, item.supply, item.tuNo);
 
@@ -404,6 +461,20 @@ export function PdfImportPreview({
                       />
                       {isFullTest && (
                         <span className="text-[10px] font-bold text-violet-700">Full</span>
+                      )}
+                    </label>
+                  </td>
+                  <td className="px-2.5 py-2 text-center whitespace-nowrap">
+                    <label className="inline-flex items-center space-x-1 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={isCylinderTest}
+                        disabled={!isChecked}
+                        onChange={(e) => toggleCylinderTestOne(item.id, e.target.checked)}
+                        className="rounded text-amber-600 focus:ring-amber-500 disabled:opacity-40"
+                      />
+                      {isCylinderTest && (
+                        <span className="text-[10px] font-bold text-amber-700">Cyl</span>
                       )}
                     </label>
                   </td>

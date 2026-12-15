@@ -24,6 +24,9 @@ import {
   evaluateTestItem,
   formatCriterionLimit,
   getApplicableCriteria,
+  getCylinderCriteria,
+  getSuggestedOverallStatus,
+  summarizeCylinderTests,
   summarizeItemTests,
 } from '../../utils/qcCriteria';
 
@@ -39,6 +42,8 @@ interface TuTestModalProps {
     payload: {
       testResults: QcTestResultsMap;
       isFullTest: boolean;
+      cylinderTestResults: QcTestResultsMap;
+      isCylinderTest: boolean;
       status: QcStatus;
       remark: string;
     },
@@ -60,6 +65,8 @@ export function TuTestModal({
 }: TuTestModalProps) {
   const [isFullTest, setIsFullTest] = useState(false);
   const [results, setResults] = useState<QcTestResultsMap>({});
+  const [isCylinderTest, setIsCylinderTest] = useState(false);
+  const [cylinderResults, setCylinderResults] = useState<QcTestResultsMap>({});
   const [status, setStatus] = useState<QcStatus>('Pending');
   const [manualStatusOverride, setManualStatusOverride] = useState(false);
   const [remark, setRemark] = useState('');
@@ -75,6 +82,8 @@ export function TuTestModal({
     initializedIdRef.current = item.id;
     setIsFullTest(Boolean(item.isFullTest));
     setResults(item.testResults ? { ...item.testResults } : {});
+    setIsCylinderTest(Boolean(item.isCylinderTest));
+    setCylinderResults(item.cylinderTestResults ? { ...item.cylinderTestResults } : {});
     setStatus(item.status);
     setManualStatusOverride(false);
     setRemark(item.remark || '');
@@ -94,6 +103,10 @@ export function TuTestModal({
     () => applicableCriteria.filter((c) => c.scope === 'full_test'),
     [applicableCriteria],
   );
+  const cylinderCriteria = useMemo(
+    () => (item && isCylinderTest ? getCylinderCriteria(qcCriteria, item.gasType) : []),
+    [item, qcCriteria, isCylinderTest],
+  );
 
   const summary = useMemo(
     () =>
@@ -106,6 +119,22 @@ export function TuTestModal({
     [item, isFullTest, results, qcCriteria],
   );
 
+  const cylinderSummary = useMemo(
+    () =>
+      item
+        ? summarizeCylinderTests(
+            { gasType: item.gasType, isCylinderTest, cylinderTestResults: cylinderResults },
+            qcCriteria,
+          )
+        : { total: 0, tested: 0, passed: 0, failed: 0 },
+    [item, isCylinderTest, cylinderResults, qcCriteria],
+  );
+
+  const suggestedOverallStatus = useMemo(
+    () => getSuggestedOverallStatus(summary, cylinderSummary),
+    [summary, cylinderSummary],
+  );
+
   if (!item) return null;
 
   const gasCfg = getGasConfig(item.gasType);
@@ -113,30 +142,52 @@ export function TuTestModal({
   const floorLabel = extractFloor(item.floor, item.supply, item.tuNo);
   const supplyLabel = cleanSupplyZone(item.supply, item.tuNo);
 
-  const syncStatusFromResults = (nextResults: QcTestResultsMap, nextFullTest: boolean) => {
+  const syncStatusFromResults = (
+    nextResults: QcTestResultsMap,
+    nextFullTest: boolean,
+    nextCylResults: QcTestResultsMap,
+    nextCylinderTest: boolean,
+  ) => {
     if (manualStatusOverride) return;
-    const nextSummary = summarizeItemTests(
+    const nextMain = summarizeItemTests(
       { gasType: item.gasType, isFullTest: nextFullTest, testResults: nextResults },
       qcCriteria,
     );
-    if (nextSummary.suggestedStatus) {
-      setStatus(nextSummary.suggestedStatus);
+    const nextCyl = summarizeCylinderTests(
+      {
+        gasType: item.gasType,
+        isCylinderTest: nextCylinderTest,
+        cylinderTestResults: nextCylResults,
+      },
+      qcCriteria,
+    );
+    const suggested = getSuggestedOverallStatus(nextMain, nextCyl);
+    if (suggested) {
+      setStatus(suggested);
     }
   };
 
   const handleToggleFullTest = (next: boolean) => {
     setIsFullTest(next);
-    syncStatusFromResults(results, next);
+    syncStatusFromResults(results, next, cylinderResults, isCylinderTest);
   };
 
-  const handleValueChange = (criterion: QcTestCriterion, nextValue: string) => {
-    setResults((prev) => {
+  const handleToggleCylinderTest = (next: boolean) => {
+    setIsCylinderTest(next);
+    syncStatusFromResults(results, isFullTest, cylinderResults, next);
+  };
+
+  const handleValueChange = (
+    criterion: QcTestCriterion,
+    nextValue: string,
+    target: 'main' | 'cylinder',
+  ) => {
+    const updater = (prev: QcTestResultsMap): QcTestResultsMap => {
       const existing = prev[criterion.id];
-      const defaultOp = criterion.scope === 'full_test' && criterion.inputType === 'number'
-        ? '<='
-        : undefined;
+      const defaultOp =
+        criterion.scope === 'full_test' && criterion.inputType === 'number' ? '<=' : undefined;
       const operator = existing?.operator ?? defaultOp;
-      const next: QcTestResultsMap = {
+      return {
         ...prev,
         [criterion.id]: {
           ...existing,
@@ -144,14 +195,31 @@ export function TuTestModal({
           ...(operator ? { operator } : {}),
         },
       };
-      syncStatusFromResults(next, isFullTest);
-      return next;
-    });
+    };
+
+    if (target === 'cylinder') {
+      setCylinderResults((prev) => {
+        const next = updater(prev);
+        syncStatusFromResults(results, isFullTest, next, isCylinderTest);
+        return next;
+      });
+    } else {
+      setResults((prev) => {
+        const next = updater(prev);
+        syncStatusFromResults(next, isFullTest, cylinderResults, isCylinderTest);
+        return next;
+      });
+    }
   };
 
-  const handleToggleOperator = (criterionId: string, currentOp: '<=' | '=') => {
+  const handleToggleOperator = (
+    criterionId: string,
+    currentOp: '<=' | '=',
+    target: 'main' | 'cylinder',
+  ) => {
     const nextOp: '<=' | '=' = currentOp === '<=' ? '=' : '<=';
-    setResults((prev) => ({
+    const setter = target === 'cylinder' ? setCylinderResults : setResults;
+    setter((prev) => ({
       ...prev,
       [criterionId]: {
         ...(prev[criterionId] || { value: '' }),
@@ -160,35 +228,62 @@ export function TuTestModal({
     }));
   };
 
-  const handleTextVerdictChange = (criterionId: string, nextVerdict: 'pass' | 'fail' | undefined) => {
-    setResults((prev) => {
+  const handleTextVerdictChange = (
+    criterionId: string,
+    nextVerdict: 'pass' | 'fail' | undefined,
+    target: 'main' | 'cylinder',
+  ) => {
+    const updater = (prev: QcTestResultsMap): QcTestResultsMap => {
       const existing = prev[criterionId] || { value: '' };
-      const next: QcTestResultsMap = {
+      return {
         ...prev,
         [criterionId]: {
           ...existing,
           verdict: existing.verdict === nextVerdict ? undefined : nextVerdict,
         },
       };
-      syncStatusFromResults(next, isFullTest);
-      return next;
-    });
+    };
+
+    if (target === 'cylinder') {
+      setCylinderResults((prev) => {
+        const next = updater(prev);
+        syncStatusFromResults(results, isFullTest, next, isCylinderTest);
+        return next;
+      });
+    } else {
+      setResults((prev) => {
+        const next = updater(prev);
+        syncStatusFromResults(next, isFullTest, cylinderResults, isCylinderTest);
+        return next;
+      });
+    }
   };
 
   const handlePassAllCheckItems = () => {
-    setResults((prev) => {
-      const next: QcTestResultsMap = { ...prev };
-      applicableCriteria.forEach((c) => {
+    const nextMain: QcTestResultsMap = { ...results };
+    applicableCriteria.forEach((c) => {
+      if (c.inputType === 'pass_fail') {
+        nextMain[c.id] = { ...(nextMain[c.id] || {}), value: 'pass' };
+      }
+    });
+
+    const nextCyl: QcTestResultsMap = { ...cylinderResults };
+    if (isCylinderTest) {
+      cylinderCriteria.forEach((c) => {
         if (c.inputType === 'pass_fail') {
-          next[c.id] = { ...(next[c.id] || {}), value: 'pass' };
+          nextCyl[c.id] = { ...(nextCyl[c.id] || {}), value: 'pass' };
         }
       });
-      syncStatusFromResults(next, isFullTest);
-      return next;
-    });
+    }
+
+    setResults(nextMain);
+    setCylinderResults(nextCyl);
+    syncStatusFromResults(nextMain, isFullTest, nextCyl, isCylinderTest);
   };
 
-  const hasPassFailCriteria = applicableCriteria.some((c) => c.inputType === 'pass_fail');
+  const hasPassFailCriteria =
+    applicableCriteria.some((c) => c.inputType === 'pass_fail') ||
+    (isCylinderTest && cylinderCriteria.some((c) => c.inputType === 'pass_fail'));
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -197,6 +292,8 @@ export function TuTestModal({
       await onSave(item.id, {
         testResults: results,
         isFullTest,
+        cylinderTestResults: cylinderResults,
+        isCylinderTest,
         status,
         remark,
       });
@@ -206,14 +303,15 @@ export function TuTestModal({
     }
   };
 
-  const renderCriterionRow = (c: QcTestCriterion) => {
-    const entry = results[c.id];
+  const renderCriterionRow = (c: QcTestCriterion, target: 'main' | 'cylinder') => {
+    const sourceMap = target === 'cylinder' ? cylinderResults : results;
+    const entry = sourceMap[c.id];
     const val = entry?.value ?? '';
     const verdict = evaluateTestItem(c, entry);
 
     return (
       <div
-        key={c.id}
+        key={`${target}_${c.id}`}
         className={`p-3 rounded-xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
           verdict === 'fail'
             ? 'bg-rose-50/60 border-rose-200'
@@ -232,50 +330,51 @@ export function TuTestModal({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {c.inputType === 'number' && (() => {
-            const isFullNumeric = c.scope === 'full_test';
-            const op: '<=' | '=' = entry?.operator ?? (isFullNumeric ? '<=' : '=');
-            return (
-              <div className="flex items-center">
-                {isFullNumeric && (
-                  <button
-                    type="button"
-                    onClick={() => handleToggleOperator(c.id, op)}
-                    title="切換 ≤ / 實數"
-                    className={`px-2 py-1.5 rounded-l-lg border border-r-0 text-xs font-bold font-mono transition ${
-                      op === '<='
-                        ? 'bg-violet-50 border-violet-300 text-violet-700'
-                        : 'bg-slate-100 border-slate-300 text-slate-500 hover:bg-slate-200'
+          {c.inputType === 'number' &&
+            (() => {
+              const isFullNumeric = c.scope === 'full_test';
+              const op: '<=' | '=' = entry?.operator ?? (isFullNumeric ? '<=' : '=');
+              return (
+                <div className="flex items-center">
+                  {isFullNumeric && (
+                    <button
+                      type="button"
+                      onClick={() => handleToggleOperator(c.id, op, target)}
+                      title="切換 ≤ / 實數"
+                      className={`px-2 py-1.5 rounded-l-lg border border-r-0 text-xs font-bold font-mono transition ${
+                        op === '<='
+                          ? 'bg-violet-50 border-violet-300 text-violet-700'
+                          : 'bg-slate-100 border-slate-300 text-slate-500 hover:bg-slate-200'
+                      }`}
+                    >
+                      {op === '<=' ? '≤' : '='}
+                    </button>
+                  )}
+                  <input
+                    type="number"
+                    step="any"
+                    inputMode="decimal"
+                    placeholder="輸入數值"
+                    value={val}
+                    onChange={(e) => handleValueChange(c, e.target.value, target)}
+                    className={`w-24 bg-white border border-slate-300 px-2.5 py-1.5 text-xs font-mono outline-none focus:ring-2 focus:ring-sky-500 ${
+                      isFullNumeric ? 'rounded-r-lg' : 'rounded-lg w-28'
                     }`}
-                  >
-                    {op === '<=' ? '≤' : '='}
-                  </button>
-                )}
-                <input
-                  type="number"
-                  step="any"
-                  inputMode="decimal"
-                  placeholder="輸入數值"
-                  value={val}
-                  onChange={(e) => handleValueChange(c, e.target.value)}
-                  className={`w-24 bg-white border border-slate-300 px-2.5 py-1.5 text-xs font-mono outline-none focus:ring-2 focus:ring-sky-500 ${
-                    isFullNumeric ? 'rounded-r-lg' : 'rounded-lg w-28'
-                  }`}
-                />
-                {c.unit && (
-                  <span className="ml-1.5 text-[11px] font-mono text-slate-500 min-w-[36px]">
-                    {c.unit}
-                  </span>
-                )}
-              </div>
-            );
-          })()}
+                  />
+                  {c.unit && (
+                    <span className="ml-1.5 text-[11px] font-mono text-slate-500 min-w-[36px]">
+                      {c.unit}
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
 
           {c.inputType === 'pass_fail' && (
             <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden text-[11px] font-semibold">
               <button
                 type="button"
-                onClick={() => handleValueChange(c, val === 'pass' ? '' : 'pass')}
+                onClick={() => handleValueChange(c, val === 'pass' ? '' : 'pass', target)}
                 className={`px-2.5 py-1.5 transition ${
                   val === 'pass'
                     ? 'bg-emerald-600 text-white'
@@ -286,7 +385,7 @@ export function TuTestModal({
               </button>
               <button
                 type="button"
-                onClick={() => handleValueChange(c, val === 'fail' ? '' : 'fail')}
+                onClick={() => handleValueChange(c, val === 'fail' ? '' : 'fail', target)}
                 className={`px-2.5 py-1.5 border-l border-slate-200 transition ${
                   val === 'fail'
                     ? 'bg-rose-600 text-white'
@@ -304,13 +403,13 @@ export function TuTestModal({
                 type="text"
                 placeholder="輸入紀錄"
                 value={val}
-                onChange={(e) => handleValueChange(c, e.target.value)}
+                onChange={(e) => handleValueChange(c, e.target.value, target)}
                 className="w-36 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-sky-500"
               />
               <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden text-[11px] font-semibold">
                 <button
                   type="button"
-                  onClick={() => handleTextVerdictChange(c.id, 'pass')}
+                  onClick={() => handleTextVerdictChange(c.id, 'pass', target)}
                   className={`px-2 py-1.5 transition ${
                     entry?.verdict === 'pass'
                       ? 'bg-emerald-600 text-white'
@@ -321,7 +420,7 @@ export function TuTestModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleTextVerdictChange(c.id, 'fail')}
+                  onClick={() => handleTextVerdictChange(c.id, 'fail', target)}
                   className={`px-2 py-1.5 border-l border-slate-200 transition ${
                     entry?.verdict === 'fail'
                       ? 'bg-rose-600 text-white'
@@ -378,6 +477,11 @@ export function TuTestModal({
                   Full Test
                 </span>
               )}
+              {isCylinderTest && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                  Cylinder Test
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
               <span>AVSU: {supplyLabel}</span>
@@ -404,25 +508,45 @@ export function TuTestModal({
         <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col flex-1 min-h-0">
           {/* Scrollable Body */}
           <div className="p-6 space-y-5 overflow-y-auto custom-scrollbar flex-1 text-xs">
-            {/* Full Test Switch & Quick Pass Toolbar */}
+            {/* Test Type Switches & Quick Pass Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
-              <label className="inline-flex items-center space-x-2.5 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={isFullTest}
-                  onChange={(e) => handleToggleFullTest(e.target.checked)}
-                  className="rounded text-violet-600 focus:ring-violet-500 w-4 h-4"
-                />
-                <span className="font-bold text-slate-800">Full Test</span>
-              </label>
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="inline-flex items-center space-x-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={isFullTest}
+                    onChange={(e) => handleToggleFullTest(e.target.checked)}
+                    className="rounded text-violet-600 focus:ring-violet-500 w-4 h-4"
+                  />
+                  <span className="font-bold text-slate-800">Full Test</span>
+                </label>
 
-              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center space-x-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={isCylinderTest}
+                    onChange={(e) => handleToggleCylinderTest(e.target.checked)}
+                    className="rounded text-amber-600 focus:ring-amber-500 w-4 h-4"
+                  />
+                  <span className="font-bold text-slate-800">Cylinder Test</span>
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] font-semibold text-slate-600">
                   進度：{summary.passed}/{summary.total} 合格
                   {summary.failed > 0 && (
                     <span className="text-rose-600 ml-1">({summary.failed} 項不合格)</span>
                   )}
                 </span>
+                {isCylinderTest && cylinderSummary.total > 0 && (
+                  <span className="text-[11px] font-semibold text-amber-700">
+                    Cylinder：{cylinderSummary.passed}/{cylinderSummary.total} 合格
+                    {cylinderSummary.failed > 0 && (
+                      <span className="text-rose-600 ml-1">({cylinderSummary.failed} 項不合格)</span>
+                    )}
+                  </span>
+                )}
                 {hasPassFailCriteria && (
                   <button
                     type="button"
@@ -436,11 +560,31 @@ export function TuTestModal({
               </div>
             </div>
 
+            {/* Cylinder Test Criteria (independent record) */}
+            {isCylinderTest && (
+              <div className="space-y-2">
+                <div className="flex items-center space-x-2">
+                  <span className="font-bold text-amber-800 text-xs">Cylinder Test</span>
+                </div>
+                {cylinderCriteria.length > 0 ? (
+                  <div className="space-y-2">
+                    {cylinderCriteria.map((c) => renderCriterionRow(c, 'cylinder'))}
+                  </div>
+                ) : (
+                  <div className="border border-dashed border-slate-200 rounded-xl p-4 text-center text-slate-400">
+                    無 Cylinder Test 項目
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Base QC Criteria */}
             {baseCriteria.length > 0 && (
               <div className="space-y-2">
                 <div className="font-bold text-slate-700 text-xs">基礎測試</div>
-                <div className="space-y-2">{baseCriteria.map(renderCriterionRow)}</div>
+                <div className="space-y-2">
+                  {baseCriteria.map((c) => renderCriterionRow(c, 'main'))}
+                </div>
               </div>
             )}
 
@@ -451,7 +595,9 @@ export function TuTestModal({
                   <span className="font-bold text-violet-800 text-xs">Full Test</span>
                 </div>
                 {fullTestCriteria.length > 0 ? (
-                  <div className="space-y-2">{fullTestCriteria.map(renderCriterionRow)}</div>
+                  <div className="space-y-2">
+                    {fullTestCriteria.map((c) => renderCriterionRow(c, 'main'))}
+                  </div>
                 ) : (
                   <div className="border border-dashed border-slate-200 rounded-xl p-4 text-center text-slate-400">
                     無 Full Test 項目
@@ -460,7 +606,7 @@ export function TuTestModal({
               </div>
             )}
 
-            {applicableCriteria.length === 0 && (
+            {applicableCriteria.length === 0 && !isCylinderTest && (
               <div className="border border-dashed border-slate-200 rounded-xl p-6 text-center text-slate-400">
                 未啟用測試項目
               </div>
@@ -485,12 +631,12 @@ export function TuTestModal({
                   </select>
                 </div>
 
-                {summary.suggestedStatus && summary.suggestedStatus !== status && (
+                {suggestedOverallStatus && suggestedOverallStatus !== status && (
                   <button
                     type="button"
                     onClick={() => {
-                      if (summary.suggestedStatus) {
-                        setStatus(summary.suggestedStatus);
+                      if (suggestedOverallStatus) {
+                        setStatus(suggestedOverallStatus);
                         setManualStatusOverride(false);
                       }
                     }}
@@ -498,7 +644,7 @@ export function TuTestModal({
                   >
                     <AlertCircle className="w-3.5 h-3.5" />
                     <span>
-                      依測試結果建議改為「{getStatusConfig(summary.suggestedStatus).label}」
+                      建議設為「{getStatusConfig(suggestedOverallStatus).label}」
                     </span>
                   </button>
                 )}

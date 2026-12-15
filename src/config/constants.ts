@@ -189,6 +189,11 @@ export const FULL_TEST_FILTER_MAP: Record<
     text: 'text-violet-700',
     badge: 'bg-violet-100 text-violet-800 border-violet-300',
   },
+  cylinder_test: {
+    label: 'Cylinder Test',
+    text: 'text-amber-700',
+    badge: 'bg-amber-100 text-amber-800 border-amber-300',
+  },
   standard: {
     label: '一般測試',
     text: 'text-slate-600',
@@ -295,5 +300,6 @@ export const INITIAL_NEW_TU_FORM: NewTuFormState = {
   status: 'Pending',
   targetDate: '',
   isFullTest: false,
+  isCylinderTest: false,
   remark: '',
 };

@@ -1,7 +1,11 @@
 import { GAS_KEYS, SCHEDULE_STATUS_MAP, getGasConfig, getStatusConfig } from '../config/constants';
 import type { QcPerformanceRow, QcTestCriteriaByGas, SavedQcSchedule, TuItem } from '../types/qc';
 import { cleanSupplyZone, sanitizeItem } from './normalizers';
-import { DEFAULT_HTM0201_CRITERIA, formatTestResultsSummary } from './qcCriteria';
+import {
+  DEFAULT_HTM0201_CRITERIA,
+  formatCylinderResultsSummary,
+  formatTestResultsSummary,
+} from './qcCriteria';
 import { formatDateWithWeekday } from './rosterScheduler';
 import { evaluateItemSchedule } from './schedule';
 
@@ -25,12 +29,14 @@ export const exportItemsToCsv = (
     'Supply AVSU Zone',
     'Gas Type',
     'Full Test',
+    'Cylinder Test',
     'SoA Item Code',
     'Facility Description',
     'Terminal Unit (TU) / NIST No.',
     'NIST Connector No.',
     'QC Status',
     'QC Test Results',
+    'Cylinder Test Results',
     'Target Date',
     'Schedule Status',
     'Delay Days',
@@ -44,17 +50,20 @@ export const exportItemsToCsv = (
   const rows = data.map((d) => {
     const sched = evaluateItemSchedule(d);
     const testSummary = formatTestResultsSummary(d, qcCriteria);
+    const cylSummary = formatCylinderResultsSummary(d, qcCriteria);
     return [
       `"${d.floor || ''}"`,
       `"${cleanSupplyZone(d.supply, d.tuNo)}"`,
       `"${d.gasType || ''}"`,
       `"${d.isFullTest ? '是' : '否'}"`,
+      `"${d.isCylinderTest ? '是' : '否'}"`,
       `"${d.soaItem || ''}"`,
       `"${d.facility || ''}"`,
       `"${d.tuNo || ''}"`,
       `"${d.nistNo || ''}"`,
       `"${getStatusConfig(d.status).label}"`,
       `"${testSummary.replace(/"/g, '""')}"`,
+      `"${cylSummary.replace(/"/g, '""')}"`,
       `"${d.targetDate || ''}"`,
       `"${SCHEDULE_STATUS_MAP[sched.status].label}"`,
       String(sched.delayDays),

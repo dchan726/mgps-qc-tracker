@@ -66,7 +66,9 @@ export const filterAndSortItems = (
       const fullTestFilter = criteria.filterFullTest || [];
       const matchFullTest =
         fullTestFilter.length === 0 ||
-        fullTestFilter.includes(item.isFullTest ? 'full_test' : 'standard');
+        (fullTestFilter.includes('full_test') && Boolean(item.isFullTest)) ||
+        (fullTestFilter.includes('cylinder_test') && Boolean(item.isCylinderTest)) ||
+        (fullTestFilter.includes('standard') && !item.isFullTest && !item.isCylinderTest);
       const matchSupply =
         criteria.filterSupply.length === 0 || criteria.filterSupply.includes(cleanSupply);
       const matchTower =

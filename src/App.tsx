@@ -123,6 +123,7 @@ export function App() {
     updateTestResults,
     batchUpdateStatus,
     batchUpdateFullTest,
+    batchUpdateCylinderTest,
     batchUpdateInspectionMeta,
     addItem,
     editItem,
@@ -392,11 +393,26 @@ export function App() {
     setSelectedIds([]);
   };
 
+  const handleBatchCylinderTest = async (isCylinderTest: boolean) => {
+    if (!role || !permissions?.canInspect || selectedIds.length === 0) return;
+    const targetIds = [...selectedIds];
+    await batchUpdateCylinderTest(targetIds, isCylinderTest, actorName, role);
+    showToast(
+      isCylinderTest
+        ? `已將 ${targetIds.length} 個點位標記為 Cylinder Test`
+        : `已取消 ${targetIds.length} 個點位的 Cylinder Test 標記`,
+      'success',
+    );
+    setSelectedIds([]);
+  };
+
   const handleSaveTestResults = async (
     id: string,
     payload: {
       testResults: QcTestResultsMap;
       isFullTest: boolean;
+      cylinderTestResults: QcTestResultsMap;
+      isCylinderTest: boolean;
       status: QcStatus;
       remark: string;
     },
@@ -555,6 +571,8 @@ export function App() {
         diffs.push(`預計完成日期：${prevItem.targetDate || '無'} → ${updated.targetDate || '無'}`);
       if (Boolean(prevItem.isFullTest) !== Boolean(updated.isFullTest))
         diffs.push(`Full Test：${updated.isFullTest ? '開啟' : '關閉'}`);
+      if (Boolean(prevItem.isCylinderTest) !== Boolean(updated.isCylinderTest))
+        diffs.push(`Cylinder Test：${updated.isCylinderTest ? '開啟' : '關閉'}`);
       if (prevItem.inspectedBy !== updated.inspectedBy)
         diffs.push(`檢驗人員：${prevItem.inspectedBy || '無'} → ${updated.inspectedBy || '無'}`);
       if (prevItem.inspectedAt !== updated.inspectedAt) {
@@ -626,6 +644,7 @@ export function App() {
     selectedIds: Set<string>,
     targetDatesById: Record<string, string>,
     fullTestIds: Set<string>,
+    cylinderTestIds: Set<string>,
   ) => {
     if (!pendingPdfImport) return;
     setIsCommittingImport(true);
@@ -635,6 +654,7 @@ export function App() {
         selectedIds,
         targetDatesById,
         fullTestIds,
+        cylinderTestIds,
       );
 
       if (finalItems.length === 0) {
@@ -651,10 +671,12 @@ export function App() {
 
       const datedCount = finalItems.filter((i) => Boolean(i.targetDate)).length;
       const fullTestCount = finalItems.filter((i) => Boolean(i.isFullTest)).length;
+      const cylinderTestCount = finalItems.filter((i) => Boolean(i.isCylinderTest)).length;
       if (role) {
         const metaParts: string[] = [];
         if (datedCount > 0) metaParts.push(`${datedCount} 點已設預計日期`);
         if (fullTestCount > 0) metaParts.push(`${fullTestCount} 點 Full Test`);
+        if (cylinderTestCount > 0) metaParts.push(`${cylinderTestCount} 點 Cylinder Test`);
         await recordChangeLog({
           actor: actorName || 'Admin',
           actorRole: role,
@@ -1044,6 +1066,7 @@ export function App() {
             onToggleItemSelect={handleToggleItemSelect}
             onBatchStatus={(s) => void handleBatchStatus(s)}
             onBatchFullTest={(flag) => void handleBatchFullTest(flag)}
+            onBatchCylinderTest={(flag) => void handleBatchCylinderTest(flag)}
             onOpenBatchAudit={() => setShowBatchAuditModal(true)}
             onOpenTestModal={(item) => {
               if (permissions.canInspect) setTestingItemId(item.id);

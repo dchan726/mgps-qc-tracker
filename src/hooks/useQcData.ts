@@ -35,7 +35,9 @@ import { appendQuickRemark, sanitizeItem } from '../utils/normalizers';
 import { buildInspectionStamp, canDeleteHandoverMessage } from '../utils/permissions';
 import {
   DEFAULT_HTM0201_CRITERIA,
+  QC_CRITERIA_SCHEMA_VERSION,
   cloneQcCriteria,
+  formatCylinderResultsSummary,
   formatTestResultsSummary,
   sanitizeQcCriteria,
   sanitizeTestResultsMap,
@@ -49,6 +51,7 @@ const VALID_LOG_ACTIONS: ChangeLogAction[] = [
   'test_result',
   'batch_status',
   'batch_full_test',
+  'batch_cylinder_test',
   'edit_item',
   'batch_audit',
   'add_item',
@@ -195,7 +198,12 @@ const loadInitialQcCriteria = (): QcTestCriteriaByGas => {
   try {
     const saved = localStorage.getItem(QC_TEST_CRITERIA_STORAGE_KEY);
     if (saved) {
-      return sanitizeQcCriteria(JSON.parse(saved));
+      const parsed: unknown = JSON.parse(saved);
+      if (parsed && typeof parsed === 'object' && 'criteria' in parsed) {
+        const obj = parsed as { version?: number; criteria?: unknown };
+        return sanitizeQcCriteria(obj.criteria, typeof obj.version === 'number' ? obj.version : 1);
+      }
+      return sanitizeQcCriteria(parsed, 1);
     }
   } catch {
     // ignore
@@ -302,7 +310,10 @@ export const useQcData = (role: UserRole | null) => {
 
   useEffect(() => {
     try {
-      localStorage.setItem(QC_TEST_CRITERIA_STORAGE_KEY, JSON.stringify(qcCriteria));
+      localStorage.setItem(
+        QC_TEST_CRITERIA_STORAGE_KEY,
+        JSON.stringify({ version: QC_CRITERIA_SCHEMA_VERSION, criteria: qcCriteria }),
+      );
     } catch (err) {
       console.warn('Could not save QC test criteria to localStorage:', err);
     }
@@ -369,8 +380,8 @@ export const useQcData = (role: UserRole | null) => {
       onQuickRemarksUpdate: (messages) => {
         setQuickRemarks(messages);
       },
-      onQcCriteriaUpdate: (rawCriteria) => {
-        setQcCriteria(sanitizeQcCriteria(rawCriteria));
+      onQcCriteriaUpdate: (rawCriteria, schemaVersion) => {
+        setQcCriteria(sanitizeQcCriteria(rawCriteria, schemaVersion));
       },
       onHandoverMessagesUpdate: (cloudMessages) => {
         const sanitized = sortHandoverMessages(
@@ -671,6 +682,8 @@ export const useQcData = (role: UserRole | null) => {
     payload: {
       testResults: QcTestResultsMap;
       isFullTest: boolean;
+      cylinderTestResults: QcTestResultsMap;
+      isCylinderTest: boolean;
       status: QcStatus;
       remark: string;
     },
@@ -680,6 +693,7 @@ export const useQcData = (role: UserRole | null) => {
     const existing = data.find((item) => item.id === id);
     const stamp = buildInspectionStamp(actorName);
     const cleanedResults = sanitizeTestResultsMap(payload.testResults);
+    const cleanedCylinderResults = sanitizeTestResultsMap(payload.cylinderTestResults);
 
     setData((prev) =>
       prev.map((item) => {
@@ -691,6 +705,8 @@ export const useQcData = (role: UserRole | null) => {
             remark: payload.remark,
             isFullTest: payload.isFullTest,
             testResults: cleanedResults,
+            isCylinderTest: payload.isCylinderTest,
+            cylinderTestResults: cleanedCylinderResults,
             inspectedBy: stamp.inspectedBy,
             inspectedAt: stamp.inspectedAt,
             updatedAt: stamp.inspectedAt,
@@ -706,6 +722,8 @@ export const useQcData = (role: UserRole | null) => {
           remark: payload.remark,
           isFullTest: payload.isFullTest,
           testResults: cleanedResults || {},
+          isCylinderTest: payload.isCylinderTest,
+          cylinderTestResults: cleanedCylinderResults || {},
           inspectedBy: stamp.inspectedBy,
           inspectedAt: stamp.inspectedAt,
         });
@@ -718,6 +736,9 @@ export const useQcData = (role: UserRole | null) => {
       const parts: string[] = [];
       if (Boolean(existing.isFullTest) !== payload.isFullTest) {
         parts.push(`Full Test：${payload.isFullTest ? '開啟' : '關閉'}`);
+      }
+      if (Boolean(existing.isCylinderTest) !== payload.isCylinderTest) {
+        parts.push(`Cylinder Test：${payload.isCylinderTest ? '開啟' : '關閉'}`);
       }
       if (existing.status !== payload.status) {
         parts.push(
@@ -734,6 +755,17 @@ export const useQcData = (role: UserRole | null) => {
       );
       if (summaryStr) {
         parts.push(`測試：${summaryStr}`);
+      }
+      const cylSummaryStr = formatCylinderResultsSummary(
+        {
+          gasType: existing.gasType,
+          isCylinderTest: payload.isCylinderTest,
+          cylinderTestResults: cleanedCylinderResults,
+        },
+        qcCriteria,
+      );
+      if (cylSummaryStr) {
+        parts.push(`Cylinder Test：${cylSummaryStr}`);
       }
       if (existing.remark !== payload.remark) {
         parts.push(`備註：「${payload.remark || '無'}」`);
@@ -779,6 +811,39 @@ export const useQcData = (role: UserRole | null) => {
       action: 'batch_full_test',
       target: `批量 (${targetIds.length} 個點位)`,
       summary: isFullTest ? '批量標記為 Full Test' : '批量取消 Full Test 標記',
+    });
+  };
+
+  const batchUpdateCylinderTest = async (
+    targetIds: string[],
+    isCylinderTest: boolean,
+    actorName: string,
+    actorRole: UserRole,
+  ) => {
+    if (!targetIds.length) return;
+    const nowIso = new Date().toISOString();
+
+    setData((prev) =>
+      prev.map((item) => {
+        if (!targetIds.includes(item.id)) return item;
+        return sanitizeItem({ ...item, isCylinderTest, updatedAt: nowIso }) || item;
+      }),
+    );
+
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.updateBatchFields(targetIds, { isCylinderTest });
+      } catch (err) {
+        console.error('Cloud batch Cylinder Test update failed:', err);
+      }
+    }
+
+    await recordChangeLog({
+      actor: (actorName || '').trim() || (actorRole === 'admin' ? 'Admin' : 'QC'),
+      actorRole,
+      action: 'batch_cylinder_test',
+      target: `批量 (${targetIds.length} 個點位)`,
+      summary: isCylinderTest ? '批量標記為 Cylinder Test' : '批量取消 Cylinder Test 標記',
     });
   };
 
@@ -1113,6 +1178,7 @@ export const useQcData = (role: UserRole | null) => {
     updateTestResults,
     batchUpdateStatus,
     batchUpdateFullTest,
+    batchUpdateCylinderTest,
     batchUpdateInspectionMeta,
     addItem,
     editItem,

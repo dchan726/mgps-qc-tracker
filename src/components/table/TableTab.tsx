@@ -64,6 +64,7 @@ interface TableTabProps {
   onToggleItemSelect: (id: string, checked: boolean) => void;
   onBatchStatus: (status: QcStatus) => void;
   onBatchFullTest: (isFullTest: boolean) => void;
+  onBatchCylinderTest: (isCylinderTest: boolean) => void;
   onOpenBatchAudit: () => void;
   onOpenTestModal: (item: TuItem) => void;
   onStatusChange: (id: string, status: QcStatus) => void;
@@ -114,6 +115,7 @@ export function TableTab({
   onToggleItemSelect,
   onBatchStatus,
   onBatchFullTest,
+  onBatchCylinderTest,
   onOpenBatchAudit,
   onOpenTestModal,
   onStatusChange,
@@ -359,6 +361,20 @@ export function TableTab({
                 className="bg-violet-950/70 hover:bg-violet-900 text-violet-200 px-2.5 py-1 rounded-lg font-medium transition border border-violet-700"
               >
                 取消 Full Test
+              </button>
+              <button
+                type="button"
+                onClick={() => onBatchCylinderTest(true)}
+                className="bg-amber-600 hover:bg-amber-500 px-3 py-1 rounded-lg font-medium transition"
+              >
+                設為 Cylinder
+              </button>
+              <button
+                type="button"
+                onClick={() => onBatchCylinderTest(false)}
+                className="bg-amber-950/70 hover:bg-amber-900 text-amber-200 px-2.5 py-1 rounded-lg font-medium transition border border-amber-700"
+              >
+                取消 Cylinder
               </button>
               {canUseHandoverBoard && (
                 <button
