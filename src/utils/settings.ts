@@ -56,6 +56,7 @@ export const cloneMultiFilters = (filters: MultiFilterValues): MultiFilterValues
   status: [...filters.status],
   schedule: [...filters.schedule],
   fullTest: [...(filters.fullTest || [])],
+  inspector: [...(filters.inspector || [])],
   supply: [...filters.supply],
   tower: [...filters.tower],
   floor: [...filters.floor],
@@ -102,6 +103,7 @@ const sanitizeMultiFilters = (raw: unknown): MultiFilterValues => {
     fullTest: toStringArray(f.fullTest).filter((s): s is FullTestFilter =>
       VALID_FULL_TEST_FILTERS.has(s),
     ),
+    inspector: toStringArray(f.inspector),
     supply: toStringArray(f.supply),
     tower: toStringArray(f.tower),
     floor: toStringArray(f.floor),
@@ -163,6 +165,7 @@ export const sanitizeAppSettings = (raw: unknown): AppSettings => {
         ),
         schedule: [],
         fullTest: [],
+        inspector: [],
         supply: toStringArray(r.defaultFilterSupply),
         tower: toStringArray(r.defaultFilterTower),
         floor: toStringArray(r.defaultFilterFloor),

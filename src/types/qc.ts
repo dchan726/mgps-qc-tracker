@@ -52,6 +52,31 @@ export type DashboardSortBy =
 
 export type TableSortBy = 'tuNo' | 'tuNoIgnoreGas' | 'status';
 
+export type MultiFilterKey =
+  | 'status'
+  | 'schedule'
+  | 'fullTest'
+  | 'inspector'
+  | 'tower'
+  | 'floor'
+  | 'supply'
+  | 'gas';
+
+export interface ToggleableOptionConfig<T extends string> {
+  key: T;
+  visible: boolean;
+}
+
+export interface ViewDisplayConfig {
+  showGrouping: boolean;
+  groupOptions: Array<ToggleableOptionConfig<TableGroupBy>>;
+  showSorting: boolean;
+  dashboardSortOptions: Array<ToggleableOptionConfig<DashboardSortBy>>;
+  tableSortOptions: Array<ToggleableOptionConfig<TableSortBy>>;
+  showFilters: boolean;
+  filterOptions: Array<ToggleableOptionConfig<MultiFilterKey>>;
+}
+
 export type ReportColumnKey =
   | 'tuNo'
   | 'tower'
@@ -163,6 +188,7 @@ export interface MultiFilterValues {
   status: QcStatus[];
   schedule: ScheduleStatus[];
   fullTest: FullTestFilter[];
+  inspector: string[];
   supply: string[];
   tower: string[];
   floor: string[];
@@ -260,6 +286,7 @@ export interface FilterCriteria {
   filterStatus: QcStatus[];
   filterSchedule?: ScheduleStatus[];
   filterFullTest?: FullTestFilter[];
+  filterInspector?: string[];
   filterSupply: string[];
   filterTower: string[];
   filterFloor: string[];

@@ -31,6 +31,7 @@ import type {
   SavedQcSchedule,
   TuItem,
   UserRole,
+  ViewDisplayConfig,
 } from '../types/qc';
 import { resolveRoleFromAuthUser } from '../utils/permissions';
 import { QC_CRITERIA_SCHEMA_VERSION } from '../utils/qcCriteria';
@@ -235,6 +236,19 @@ const getReportColumnsDoc = () => {
   );
 };
 
+const getViewDisplayConfigDoc = () => {
+  if (!dbInstance) throw new Error('Firestore not initialized');
+  return doc(
+    dbInstance,
+    'artifacts',
+    resolvedAppId,
+    'public',
+    'data',
+    'app_config',
+    'view_display',
+  );
+};
+
 const mapAuthErrorMessage = (err: unknown): string => {
   const code =
     err && typeof err === 'object' && 'code' in err ? String((err as { code: unknown }).code) : '';
@@ -305,6 +319,7 @@ export interface FirestoreSubscriptionCallbacks {
   onQuickRemarksUpdate: (messages: string[]) => void;
   onQcCriteriaUpdate: (raw: unknown, schemaVersion?: number) => void;
   onReportColumnsUpdate: (raw: unknown) => void;
+  onViewDisplayConfigUpdate: (raw: unknown) => void;
   onHandoverMessagesUpdate: (messages: Record<string, unknown>[]) => void;
   onQcSchedulesUpdate: (schedules: Record<string, unknown>[]) => void;
   onError?: (error: unknown) => void;
@@ -391,6 +406,23 @@ export const subscribeFirestoreData = (
       },
       (error) => {
         console.error('Firestore QC Criteria Listener Error:', error);
+      },
+    ),
+  );
+
+  unsubs.push(
+    onSnapshot(
+      getViewDisplayConfigDoc(),
+      (docSnap) => {
+        if (docSnap.exists()) {
+          const raw = docSnap.data();
+          callbacks.onViewDisplayConfigUpdate(raw.config ?? null);
+        } else {
+          callbacks.onViewDisplayConfigUpdate(null);
+        }
+      },
+      (error) => {
+        console.error('Firestore View Display Config Listener Error:', error);
       },
     ),
   );
@@ -584,6 +616,15 @@ export const firebaseOps = {
     await setDoc(
       getReportColumnsDoc(),
       { columns, updatedAt: new Date().toISOString() },
+      { merge: true },
+    );
+  },
+
+  saveViewDisplayConfig: async (config: ViewDisplayConfig): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance) return;
+    await setDoc(
+      getViewDisplayConfigDoc(),
+      { config, updatedAt: new Date().toISOString() },
       { merge: true },
     );
   },

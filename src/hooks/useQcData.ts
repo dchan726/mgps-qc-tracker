@@ -11,6 +11,7 @@ import {
   QC_TEST_CRITERIA_STORAGE_KEY,
   QUICK_REMARKS_STORAGE_KEY,
   REPORT_COLUMNS_STORAGE_KEY,
+  VIEW_DISPLAY_CONFIG_STORAGE_KEY,
   getStatusConfig,
 } from '../config/constants';
 import {
@@ -31,6 +32,7 @@ import type {
   SavedQcSchedule,
   TuItem,
   UserRole,
+  ViewDisplayConfig,
 } from '../types/qc';
 import { sanitizeReportColumns } from '../utils/dailyReport';
 import { sanitizeHandoverMessage, sortHandoverMessages } from '../utils/handover';
@@ -46,6 +48,7 @@ import {
   sanitizeTestResultsMap,
 } from '../utils/qcCriteria';
 import { sanitizeSavedSchedule, sortSavedSchedules } from '../utils/rosterScheduler';
+import { sanitizeViewDisplayConfig } from '../utils/viewDisplay';
 
 const VALID_IMPORT_STATUSES: ImportRecordStatus[] = ['success', 'duplicate', 'empty', 'error'];
 const VALID_LOG_ACTIONS: ChangeLogAction[] = [
@@ -226,6 +229,18 @@ const loadInitialReportColumns = (): ReportColumnConfig[] => {
   return sanitizeReportColumns(null);
 };
 
+const loadInitialViewDisplayConfig = (): ViewDisplayConfig => {
+  try {
+    const saved = localStorage.getItem(VIEW_DISPLAY_CONFIG_STORAGE_KEY);
+    if (saved) {
+      return sanitizeViewDisplayConfig(JSON.parse(saved));
+    }
+  } catch {
+    // ignore
+  }
+  return sanitizeViewDisplayConfig(null);
+};
+
 const loadInitialHandoverMessages = (): HandoverMessage[] => {
   try {
     const saved = localStorage.getItem(HANDOVER_MESSAGES_STORAGE_KEY);
@@ -273,6 +288,9 @@ export const useQcData = (role: UserRole | null) => {
   const [qcCriteria, setQcCriteria] = useState<QcTestCriteriaByGas>(loadInitialQcCriteria);
   const [reportColumns, setReportColumns] = useState<ReportColumnConfig[]>(
     loadInitialReportColumns,
+  );
+  const [viewDisplayConfig, setViewDisplayConfig] = useState<ViewDisplayConfig>(
+    loadInitialViewDisplayConfig,
   );
   const [handoverMessages, setHandoverMessages] = useState<HandoverMessage[]>(
     loadInitialHandoverMessages,
@@ -347,6 +365,14 @@ export const useQcData = (role: UserRole | null) => {
 
   useEffect(() => {
     try {
+      localStorage.setItem(VIEW_DISPLAY_CONFIG_STORAGE_KEY, JSON.stringify(viewDisplayConfig));
+    } catch (err) {
+      console.warn('Could not save view display config to localStorage:', err);
+    }
+  }, [viewDisplayConfig]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem(HANDOVER_MESSAGES_STORAGE_KEY, JSON.stringify(handoverMessages));
     } catch (err) {
       console.warn('Could not save handover messages to localStorage:', err);
@@ -411,6 +437,9 @@ export const useQcData = (role: UserRole | null) => {
       },
       onReportColumnsUpdate: (rawColumns) => {
         setReportColumns(sanitizeReportColumns(rawColumns));
+      },
+      onViewDisplayConfigUpdate: (rawConfig) => {
+        setViewDisplayConfig(sanitizeViewDisplayConfig(rawConfig));
       },
       onHandoverMessagesUpdate: (cloudMessages) => {
         const sanitized = sortHandoverMessages(
@@ -1051,6 +1080,18 @@ export const useQcData = (role: UserRole | null) => {
     }
   };
 
+  const saveViewDisplayConfig = async (next: ViewDisplayConfig) => {
+    const sanitized = sanitizeViewDisplayConfig(next);
+    setViewDisplayConfig(sanitized);
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.saveViewDisplayConfig(sanitized);
+      } catch (err) {
+        console.error('Cloud save view display config failed:', err);
+      }
+    }
+  };
+
   const addHandoverMessage = async (
     content: string,
     actor: string,
@@ -1231,6 +1272,7 @@ export const useQcData = (role: UserRole | null) => {
     quickRemarks,
     qcCriteria,
     reportColumns,
+    viewDisplayConfig,
     handoverMessages,
     qcSchedules,
     isCloudConnected,
@@ -1257,6 +1299,7 @@ export const useQcData = (role: UserRole | null) => {
     saveQuickRemarks,
     saveQcCriteria,
     saveReportColumns,
+    saveViewDisplayConfig,
     addHandoverMessage,
     toggleHandoverResolved,
     toggleHandoverPinned,

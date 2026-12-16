@@ -61,11 +61,13 @@ import type {
   ToastNotification,
   TuItem,
   UserRole,
+  ViewDisplayConfig,
 } from './types/qc';
 import {
   computeCascadingFilterOptions,
   computeGroupingAnalysis,
   computeStats,
+  extractUniqueInspectors,
   extractUniqueOptions,
   filterAndSortItems,
   groupItemsByDimension,
@@ -92,6 +94,13 @@ import {
   loadAppSettings,
   saveAppSettings,
 } from './utils/settings';
+import {
+  getVisibleDashboardGroupOptions,
+  getVisibleDashboardSortOptions,
+  getVisibleFilterKeys,
+  getVisibleTableGroupOptions,
+  getVisibleTableSortOptions,
+} from './utils/viewDisplay';
 
 export function App() {
   const {
@@ -114,6 +123,7 @@ export function App() {
     quickRemarks,
     qcCriteria,
     reportColumns,
+    viewDisplayConfig,
     handoverMessages,
     qcSchedules,
     isCloudConnected,
@@ -140,6 +150,7 @@ export function App() {
     saveQuickRemarks,
     saveQcCriteria,
     saveReportColumns,
+    saveViewDisplayConfig,
     addHandoverMessage,
     toggleHandoverResolved,
     toggleHandoverPinned,
@@ -267,6 +278,51 @@ export function App() {
   const toggleItemInList = <T extends string>(arr: T[], item: T): T[] =>
     arr.includes(item) ? arr.filter((i) => i !== item) : [...arr, item];
 
+  const canViewInspectorName = Boolean(permissions?.canViewInspectorName);
+
+  const visibleDashboardGroupOptions = useMemo(
+    () => getVisibleDashboardGroupOptions(viewDisplayConfig),
+    [viewDisplayConfig],
+  );
+  const visibleDashboardSortOptions = useMemo(
+    () => getVisibleDashboardSortOptions(viewDisplayConfig),
+    [viewDisplayConfig],
+  );
+  const visibleTableGroupOptions = useMemo(
+    () => getVisibleTableGroupOptions(viewDisplayConfig),
+    [viewDisplayConfig],
+  );
+  const visibleTableSortOptions = useMemo(
+    () => getVisibleTableSortOptions(viewDisplayConfig),
+    [viewDisplayConfig],
+  );
+  const visibleFilterKeys = useMemo(
+    () => getVisibleFilterKeys(viewDisplayConfig, canViewInspectorName),
+    [viewDisplayConfig, canViewInspectorName],
+  );
+
+  const effectiveDashboardGroupBy: GroupDimension =
+    visibleDashboardGroupOptions.length > 0 &&
+    !visibleDashboardGroupOptions.includes(dashboardGroupBy)
+      ? visibleDashboardGroupOptions[0]
+      : dashboardGroupBy;
+
+  const effectiveDashboardSort: DashboardSortBy =
+    visibleDashboardSortOptions.length > 0 &&
+    !visibleDashboardSortOptions.includes(dashboardSort)
+      ? visibleDashboardSortOptions[0]
+      : dashboardSort;
+
+  const effectiveTableGroupBy: TableGroupBy =
+    visibleTableGroupOptions.length > 0 && !visibleTableGroupOptions.includes(groupBy)
+      ? visibleTableGroupOptions[0]
+      : groupBy;
+
+  const effectiveTableSortBy: TableSortBy =
+    visibleTableSortOptions.length > 0 && !visibleTableSortOptions.includes(sortBy)
+      ? visibleTableSortOptions[0]
+      : sortBy;
+
   // Derived Datasets (independent filter sets for Dashboard & Table)
   const dashboardFilteredData = useMemo(
     () =>
@@ -278,13 +334,14 @@ export function App() {
           filterStatus: dashboardFilters.status,
           filterSchedule: dashboardFilters.schedule,
           filterFullTest: dashboardFilters.fullTest,
+          filterInspector: canViewInspectorName ? dashboardFilters.inspector : [],
           filterSupply: dashboardFilters.supply,
           filterTower: dashboardFilters.tower,
           filterFloor: dashboardFilters.floor,
         },
         'tuNo',
       ),
-    [data, dashboardFilters],
+    [data, dashboardFilters, canViewInspectorName],
   );
 
   const tableFilteredData = useMemo(
@@ -297,19 +354,20 @@ export function App() {
           filterStatus: tableFilters.status,
           filterSchedule: tableFilters.schedule,
           filterFullTest: tableFilters.fullTest,
+          filterInspector: canViewInspectorName ? tableFilters.inspector : [],
           filterSupply: tableFilters.supply,
           filterTower: tableFilters.tower,
           filterFloor: tableFilters.floor,
         },
-        sortBy,
+        effectiveTableSortBy,
         tableSortDir,
       ),
-    [data, searchQuery, tableFilters, sortBy, tableSortDir],
+    [data, searchQuery, tableFilters, canViewInspectorName, effectiveTableSortBy, tableSortDir],
   );
 
   const groupedData = useMemo(
-    () => groupItemsByDimension(tableFilteredData, groupBy),
-    [tableFilteredData, groupBy],
+    () => groupItemsByDimension(tableFilteredData, effectiveTableGroupBy),
+    [tableFilteredData, effectiveTableGroupBy],
   );
 
   // Keep selectedIds strictly aligned with the currently filtered table items
@@ -325,6 +383,11 @@ export function App() {
   const { uniqueSupplies, uniqueTowers, uniqueFloors } = useMemo(
     () => extractUniqueOptions(data),
     [data],
+  );
+
+  const uniqueInspectors = useMemo(
+    () => extractUniqueInspectors(data, qcInspectors),
+    [data, qcInspectors],
   );
 
   const dashboardCascadingOptions = useMemo(
@@ -347,32 +410,38 @@ export function App() {
     () =>
       computeGroupingAnalysis(
         dashboardFilteredData,
-        dashboardGroupBy,
-        dashboardSort,
+        effectiveDashboardGroupBy,
+        effectiveDashboardSort,
         dashboardSortDir,
         undefined,
         qcCriteria,
       ),
-    [dashboardFilteredData, dashboardGroupBy, dashboardSort, dashboardSortDir, qcCriteria],
+    [
+      dashboardFilteredData,
+      effectiveDashboardGroupBy,
+      effectiveDashboardSort,
+      dashboardSortDir,
+      qcCriteria,
+    ],
   );
 
   // Handlers
   const handleInspectGroup = (group: GroupAnalysisItem) => {
     const nextTableFilters = cloneMultiFilters(EMPTY_MULTI_FILTERS);
-    if (dashboardGroupBy === 'supply') nextTableFilters.supply = [group.name];
-    else if (dashboardGroupBy === 'tower') nextTableFilters.tower = [group.name];
-    else if (dashboardGroupBy === 'floor') nextTableFilters.floor = [group.name];
-    else if (dashboardGroupBy === 'gasType') nextTableFilters.gas = Array.from(group.gases);
-    else if (dashboardGroupBy === 'status') {
+    if (effectiveDashboardGroupBy === 'supply') nextTableFilters.supply = [group.name];
+    else if (effectiveDashboardGroupBy === 'tower') nextTableFilters.tower = [group.name];
+    else if (effectiveDashboardGroupBy === 'floor') nextTableFilters.floor = [group.name];
+    else if (effectiveDashboardGroupBy === 'gasType') nextTableFilters.gas = Array.from(group.gases);
+    else if (effectiveDashboardGroupBy === 'status') {
       nextTableFilters.status = STATUS_KEYS.filter((k) => STATUS_MAP[k].label === group.name);
-    } else if (dashboardGroupBy === 'schedule') {
+    } else if (effectiveDashboardGroupBy === 'schedule') {
       nextTableFilters.schedule = SCHEDULE_STATUS_KEYS.filter(
         (k) => SCHEDULE_STATUS_MAP[k].label === group.name,
       );
     }
     setTableFilters(nextTableFilters);
     setSearchQuery('');
-    setGroupBy(dashboardGroupBy);
+    setGroupBy(effectiveDashboardGroupBy);
     setActiveTab('table');
   };
 
@@ -878,6 +947,13 @@ export function App() {
         fullTest: toggleItemInList<FullTestFilter>(f.fullTest || [], v),
       })),
     onClearFullTest: () => setFilters((f) => ({ ...f, fullTest: [] })),
+    filterInspector: filters.inspector || [],
+    onToggleInspector: (v) =>
+      setFilters((f) => ({
+        ...f,
+        inspector: toggleItemInList(f.inspector || [], v),
+      })),
+    onClearInspector: () => setFilters((f) => ({ ...f, inspector: [] })),
     filterSupply: filters.supply,
     onToggleSupply: (v) =>
       setFilters((f) => pruneCascadingFilters(data, { ...f, supply: toggleItemInList(f.supply, v) })),
@@ -895,10 +971,13 @@ export function App() {
       if (extraReset) extraReset();
     },
     hasExtraActiveFilter,
+    uniqueInspectors,
     uniqueSupplies: cascadingOptions.uniqueSupplies,
     uniqueTowers: cascadingOptions.uniqueTowers,
     uniqueFloors: cascadingOptions.uniqueFloors,
     uniqueGases: cascadingOptions.uniqueGases,
+    showInspectorFilter: canViewInspectorName,
+    visibleFilterKeys,
   });
 
   const dashboardFilterBarProps = buildFilterBarProps(
@@ -932,6 +1011,11 @@ export function App() {
   const handleSaveReportColumns = async (next: ReportColumnConfig[]) => {
     await saveReportColumns(next);
     showToast('已更新測試報告欄位設定', 'success');
+  };
+
+  const handleSaveViewDisplayConfig = async (next: ViewDisplayConfig) => {
+    await saveViewDisplayConfig(next);
+    showToast('已更新顯示設定', 'success');
   };
 
   const handleAppendQuickRemark = (id: string, snippet: string) => {
@@ -1028,15 +1112,16 @@ export function App() {
 
         {activeTab === 'dashboard' && (
           <DashboardTab
-            dashboardGroupBy={dashboardGroupBy}
+            dashboardGroupBy={effectiveDashboardGroupBy}
             onGroupByChange={setDashboardGroupBy}
-            dashboardSort={dashboardSort}
+            dashboardSort={effectiveDashboardSort}
             onSortChange={setDashboardSort}
             dashboardSortDir={dashboardSortDir}
             onSortDirChange={setDashboardSortDir}
             groupingAnalysis={groupingAnalysis}
             onInspectGroup={handleInspectGroup}
             hasAnyData={data.length > 0}
+            viewDisplayConfig={viewDisplayConfig}
             filterBarProps={dashboardFilterBarProps}
           />
         )}
@@ -1045,9 +1130,9 @@ export function App() {
           <TableTab
             searchQuery={searchQuery}
             onSearchQueryChange={setSearchQuery}
-            groupBy={groupBy}
+            groupBy={effectiveTableGroupBy}
             onGroupByChange={setGroupBy}
-            sortBy={sortBy}
+            sortBy={effectiveTableSortBy}
             onSortByChange={setSortBy}
             sortDir={tableSortDir}
             onSortDirChange={setTableSortDir}
@@ -1072,6 +1157,7 @@ export function App() {
             onToggleHandoverPinned={(id) => toggleHandoverPinned(id)}
             onDeleteHandoverMessage={handleDeleteHandoverMessage}
             onNotifyHandoverCopy={(msg) => showToast(msg, 'info')}
+            viewDisplayConfig={viewDisplayConfig}
             filterBarProps={tableFilterBarProps}
             filteredCount={tableFilteredData.length}
             groupedData={groupedData}
@@ -1178,12 +1264,14 @@ export function App() {
             quickRemarks={quickRemarks}
             qcCriteria={qcCriteria}
             reportColumns={reportColumns}
+            viewDisplayConfig={viewDisplayConfig}
             onSaveSettings={handleSaveSettings}
             onResetDefaults={handleResetDefaultSettings}
             onSaveInspectors={handleSaveInspectors}
             onSaveQuickRemarks={handleSaveQuickRemarks}
             onSaveQcCriteria={handleSaveQcCriteria}
             onSaveReportColumns={handleSaveReportColumns}
+            onSaveViewDisplayConfig={handleSaveViewDisplayConfig}
             onRequestResetData={() => {
               if (data.length === 0) {
                 showToast('目前資料庫已為空', 'info');

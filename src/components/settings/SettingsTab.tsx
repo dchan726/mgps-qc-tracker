@@ -10,20 +10,27 @@ import {
   Plus,
   RotateCcw,
   Settings,
+  SlidersHorizontal,
   Users,
   X,
 } from 'lucide-react';
 import {
+  DASHBOARD_SORT_LABEL_MAP,
   DASHBOARD_SORT_OPTIONS,
   DEFAULT_APP_SETTINGS,
   DEFAULT_REPORT_COLUMNS,
   DEFAULT_TAB_OPTIONS,
   DEFAULT_TAB_ORDER,
+  DEFAULT_VIEW_DISPLAY_CONFIG,
   EMPTY_MULTI_FILTERS,
   GROUP_DIMENSION_OPTIONS,
+  MULTI_FILTER_LABEL_MAP,
   REPORT_COLUMN_LABELS,
   TAB_LABEL_MAP,
+  TABLE_GROUP_LABEL_MAP,
+  TABLE_SORT_LABEL_MAP,
   TABLE_SORT_OPTIONS,
+  UNASSIGNED_INSPECTOR_FILTER,
   getDashboardSortDirectionLabel,
   getTableSortDirectionLabel,
 } from '../../config/constants';
@@ -40,11 +47,18 @@ import type {
   ScheduleStatus,
   TableGroupBy,
   TableSortBy,
+  ToggleableOptionConfig,
   TuItem,
+  ViewDisplayConfig,
 } from '../../types/qc';
-import { computeCascadingFilterOptions, pruneCascadingFilters } from '../../utils/analytics';
+import {
+  computeCascadingFilterOptions,
+  extractUniqueInspectors,
+  pruneCascadingFilters,
+} from '../../utils/analytics';
 import { cloneReportColumns } from '../../utils/dailyReport';
 import { cloneAppSettings, cloneMultiFilters } from '../../utils/settings';
+import { cloneViewDisplayConfig } from '../../utils/viewDisplay';
 import { MultiFilterBar } from '../MultiFilterBar';
 import { QcCriteriaSettings } from './QcCriteriaSettings';
 
@@ -56,12 +70,14 @@ interface SettingsTabProps {
   quickRemarks: string[];
   qcCriteria: QcTestCriteriaByGas;
   reportColumns: ReportColumnConfig[];
+  viewDisplayConfig: ViewDisplayConfig;
   onSaveSettings: (next: AppSettings) => void;
   onResetDefaults: () => void;
   onSaveInspectors: (names: string[]) => Promise<void>;
   onSaveQuickRemarks: (messages: string[]) => Promise<void>;
   onSaveQcCriteria: (next: QcTestCriteriaByGas) => Promise<void>;
   onSaveReportColumns: (next: ReportColumnConfig[]) => Promise<void>;
+  onSaveViewDisplayConfig: (next: ViewDisplayConfig) => Promise<void>;
   onRequestResetData: () => void;
 }
 
@@ -73,12 +89,14 @@ export function SettingsTab({
   quickRemarks,
   qcCriteria,
   reportColumns,
+  viewDisplayConfig,
   onSaveSettings,
   onResetDefaults,
   onSaveInspectors,
   onSaveQuickRemarks,
   onSaveQcCriteria,
   onSaveReportColumns,
+  onSaveViewDisplayConfig,
   onRequestResetData,
 }: SettingsTabProps) {
   const [draft, setDraft] = useState<AppSettings>(() => cloneAppSettings(settings));
@@ -168,6 +186,100 @@ export function SettingsTab({
     await onSaveReportColumns(cloneReportColumns(DEFAULT_REPORT_COLUMNS));
   };
 
+  type DisplayListKey = 'groupOptions' | 'dashboardSortOptions' | 'tableSortOptions' | 'filterOptions';
+
+  const handleToggleDisplaySection = async (
+    flagKey: 'showGrouping' | 'showSorting' | 'showFilters',
+  ) => {
+    const next = cloneViewDisplayConfig(viewDisplayConfig);
+    next[flagKey] = !next[flagKey];
+    await onSaveViewDisplayConfig(next);
+  };
+
+  const handleToggleDisplayOption = async (listKey: DisplayListKey, index: number) => {
+    const next = cloneViewDisplayConfig(viewDisplayConfig);
+    const target = next[listKey][index];
+    if (!target) return;
+    target.visible = !target.visible;
+    await onSaveViewDisplayConfig(next);
+  };
+
+  const handleMoveDisplayOption = async (
+    listKey: DisplayListKey,
+    index: number,
+    direction: -1 | 1,
+  ) => {
+    const next = cloneViewDisplayConfig(viewDisplayConfig);
+    const list = next[listKey];
+    const target = index + direction;
+    if (target < 0 || target >= list.length) return;
+    [list[index], list[target]] = [list[target], list[index]];
+    await onSaveViewDisplayConfig(next);
+  };
+
+  const handleResetViewDisplayConfig = async () => {
+    await onSaveViewDisplayConfig(cloneViewDisplayConfig(DEFAULT_VIEW_DISPLAY_CONFIG));
+  };
+
+  const renderDisplayOptionList = <T extends string>(
+    listKey: DisplayListKey,
+    items: Array<ToggleableOptionConfig<T>>,
+    labelMap: Record<T, string>,
+    dimmed: boolean,
+  ) => (
+    <div
+      className={`divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden transition ${
+        dimmed ? 'opacity-50' : ''
+      }`}
+    >
+      {items.map((opt, idx) => (
+        <div
+          key={opt.key}
+          className={`px-3 py-2 flex items-center justify-between text-xs transition ${
+            opt.visible ? 'bg-white hover:bg-slate-50' : 'bg-slate-50/70 hover:bg-slate-100/60'
+          }`}
+        >
+          <label className="flex items-center space-x-2 min-w-0 cursor-pointer select-none">
+            <span className="text-[11px] font-mono text-slate-400 w-4">{idx + 1}.</span>
+            <input
+              type="checkbox"
+              checked={opt.visible}
+              onChange={() => void handleToggleDisplayOption(listKey, idx)}
+              className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+            />
+            <span
+              className={`font-semibold truncate ${
+                opt.visible ? 'text-slate-800' : 'text-slate-400 line-through'
+              }`}
+            >
+              {labelMap[opt.key]}
+            </span>
+          </label>
+          <div className="flex items-center space-x-0.5 shrink-0">
+            <button
+              type="button"
+              disabled={idx === 0}
+              onClick={() => void handleMoveDisplayOption(listKey, idx, -1)}
+              className="p-1 text-slate-400 hover:text-sky-600 disabled:opacity-30 rounded hover:bg-slate-100 transition"
+              title="上移"
+            >
+              <ArrowUp className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={idx === items.length - 1}
+              onClick={() => void handleMoveDisplayOption(listKey, idx, 1)}
+              className="p-1 text-slate-400 hover:text-sky-600 disabled:opacity-30 rounded hover:bg-slate-100 transition"
+              title="下移"
+            >
+              <ArrowDown className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
   const toggleItem = <T extends string>(arr: T[], value: T): T[] =>
     arr.includes(value) ? arr.filter((v) => v !== value) : [...arr, value];
 
@@ -191,6 +303,12 @@ export function SettingsTab({
     const floorOptions = Array.from(new Set([...cascading.uniqueFloors, ...filters.floor]));
     const supplyOptions = Array.from(new Set([...cascading.uniqueSupplies, ...filters.supply]));
     const gasOptions = Array.from(new Set([...cascading.uniqueGases, ...filters.gas]));
+    const inspectorOptions = Array.from(
+      new Set([
+        ...extractUniqueInspectors(data, qcInspectors),
+        ...(filters.inspector || []).filter((v) => v !== UNASSIGNED_INSPECTOR_FILTER),
+      ]),
+    );
 
     return (
       <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
@@ -222,6 +340,14 @@ export function SettingsTab({
             }))
           }
           onClearFullTest={() => updateFilterGroup(key, (f) => ({ ...f, fullTest: [] }))}
+          filterInspector={filters.inspector || []}
+          onToggleInspector={(v) =>
+            updateFilterGroup(key, (f) => ({
+              ...f,
+              inspector: toggleItem(f.inspector || [], v),
+            }))
+          }
+          onClearInspector={() => updateFilterGroup(key, (f) => ({ ...f, inspector: [] }))}
           filterSupply={filters.supply}
           onToggleSupply={(v) =>
             updateFilterGroup(key, (f) =>
@@ -252,10 +378,12 @@ export function SettingsTab({
           onResetAllFilters={() =>
             updateFilterGroup(key, () => cloneMultiFilters(EMPTY_MULTI_FILTERS))
           }
+          uniqueInspectors={inspectorOptions}
           uniqueSupplies={supplyOptions}
           uniqueTowers={towerOptions}
           uniqueFloors={floorOptions}
           uniqueGases={gasOptions}
+          showInspectorFilter
         />
       </div>
     );
@@ -539,6 +667,132 @@ export function SettingsTab({
           </div>
         </div>
       </div>
+
+      {/* Admin Only: Grouping, Sorting & Multi-Filter Display Customization */}
+      {permissions.canManageData && (
+        <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold text-slate-800 text-sm flex items-center space-x-2">
+              <SlidersHorizontal className="w-4 h-4 text-sky-600" />
+              <span>分組、排序與多重篩選顯示</span>
+            </h3>
+            <button
+              type="button"
+              onClick={() => void handleResetViewDisplayConfig()}
+              className="flex items-center space-x-1 px-2.5 py-1 border border-slate-300 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-medium transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>恢復預設</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Grouping options */}
+            <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center space-x-2">
+                  <span className="font-bold text-slate-800 text-xs">分組</span>
+                  <span className="text-[11px] bg-white border border-slate-200 text-slate-600 px-2 py-0.5 rounded-full font-semibold">
+                    {viewDisplayConfig.groupOptions.filter((o) => o.visible).length} /{' '}
+                    {viewDisplayConfig.groupOptions.length}
+                  </span>
+                </div>
+                <label className="flex items-center space-x-1.5 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={viewDisplayConfig.showGrouping}
+                    onChange={() => void handleToggleDisplaySection('showGrouping')}
+                    className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                  />
+                  <span>顯示</span>
+                </label>
+              </div>
+              {renderDisplayOptionList(
+                'groupOptions',
+                viewDisplayConfig.groupOptions,
+                TABLE_GROUP_LABEL_MAP,
+                !viewDisplayConfig.showGrouping,
+              )}
+            </div>
+
+            {/* Multi-filter options */}
+            <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center space-x-2">
+                  <span className="font-bold text-slate-800 text-xs">多重篩選</span>
+                  <span className="text-[11px] bg-white border border-slate-200 text-slate-600 px-2 py-0.5 rounded-full font-semibold">
+                    {viewDisplayConfig.filterOptions.filter((o) => o.visible).length} /{' '}
+                    {viewDisplayConfig.filterOptions.length}
+                  </span>
+                </div>
+                <label className="flex items-center space-x-1.5 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={viewDisplayConfig.showFilters}
+                    onChange={() => void handleToggleDisplaySection('showFilters')}
+                    className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                  />
+                  <span>顯示</span>
+                </label>
+              </div>
+              {renderDisplayOptionList(
+                'filterOptions',
+                viewDisplayConfig.filterOptions,
+                MULTI_FILTER_LABEL_MAP,
+                !viewDisplayConfig.showFilters,
+              )}
+            </div>
+
+            {/* Sorting options */}
+            <div className="lg:col-span-2 bg-slate-50/70 border border-slate-200 rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-800 text-xs">排序</span>
+                <label className="flex items-center space-x-1.5 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={viewDisplayConfig.showSorting}
+                    onChange={() => void handleToggleDisplaySection('showSorting')}
+                    className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                  />
+                  <span>顯示</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <div className="flex items-center space-x-2">
+                    <span className="font-semibold text-slate-700 text-xs">進度分析</span>
+                    <span className="text-[11px] bg-white border border-slate-200 text-slate-600 px-2 py-0.5 rounded-full font-semibold">
+                      {viewDisplayConfig.dashboardSortOptions.filter((o) => o.visible).length} /{' '}
+                      {viewDisplayConfig.dashboardSortOptions.length}
+                    </span>
+                  </div>
+                  {renderDisplayOptionList(
+                    'dashboardSortOptions',
+                    viewDisplayConfig.dashboardSortOptions,
+                    DASHBOARD_SORT_LABEL_MAP,
+                    !viewDisplayConfig.showSorting,
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-center space-x-2">
+                    <span className="font-semibold text-slate-700 text-xs">終端組件清單</span>
+                    <span className="text-[11px] bg-white border border-slate-200 text-slate-600 px-2 py-0.5 rounded-full font-semibold">
+                      {viewDisplayConfig.tableSortOptions.filter((o) => o.visible).length} /{' '}
+                      {viewDisplayConfig.tableSortOptions.length}
+                    </span>
+                  </div>
+                  {renderDisplayOptionList(
+                    'tableSortOptions',
+                    viewDisplayConfig.tableSortOptions,
+                    TABLE_SORT_LABEL_MAP,
+                    !viewDisplayConfig.showSorting,
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Admin Only: QC Inspector Roster Management & Ordering */}
       {permissions.canManageInspectors && (

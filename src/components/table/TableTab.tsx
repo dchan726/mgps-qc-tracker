@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ClipboardPlus, Search, SearchX, X } from 'lucide-react';
 import {
   DEFAULT_GROUP_LIMIT,
-  GROUP_DIMENSION_OPTIONS,
-  TABLE_SORT_OPTIONS,
+  TABLE_GROUP_LABEL_MAP,
+  TABLE_SORT_LABEL_MAP,
   getTableSortDirectionLabel,
 } from '../../config/constants';
 import type {
@@ -16,11 +16,16 @@ import type {
   TableSortBy,
   TuItem,
   UserRole,
+  ViewDisplayConfig,
 } from '../../types/qc';
 import {
   appendHandoverDraft,
   formatBatchTuHandoverSnippets,
 } from '../../utils/handover';
+import {
+  getVisibleTableGroupOptions,
+  getVisibleTableSortOptions,
+} from '../../utils/viewDisplay';
 import { MultiFilterBar, type MultiFilterBarProps } from '../MultiFilterBar';
 import { GroupTable } from './GroupTable';
 import { HandoverBoard } from './HandoverBoard';
@@ -55,6 +60,7 @@ interface TableTabProps {
   onToggleHandoverPinned: (id: string) => Promise<void>;
   onDeleteHandoverMessage: (id: string) => Promise<boolean>;
   onNotifyHandoverCopy: (msg: string) => void;
+  viewDisplayConfig: ViewDisplayConfig;
   filterBarProps: MultiFilterBarProps;
   filteredCount: number;
   groupedData: Record<string, TuItem[]>;
@@ -106,6 +112,7 @@ export function TableTab({
   onToggleHandoverPinned,
   onDeleteHandoverMessage,
   onNotifyHandoverCopy,
+  viewDisplayConfig,
   filterBarProps,
   filteredCount,
   groupedData,
@@ -131,6 +138,10 @@ export function TableTab({
   const selectAllRef = useRef<HTMLInputElement | null>(null);
   const handoverBoardRef = useRef<HTMLDivElement | null>(null);
   const handoverTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const visibleGroupOptions = getVisibleTableGroupOptions(viewDisplayConfig);
+  const visibleSortOptions = getVisibleTableSortOptions(viewDisplayConfig);
+  const showControls = visibleGroupOptions.length > 0 || visibleSortOptions.length > 0;
 
   useEffect(() => {
     setCollapsedGroups({});
@@ -215,51 +226,56 @@ export function TableTab({
           </div>
 
           {/* Grouping & Sorting Controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center space-x-1.5 bg-slate-50 p-1 rounded-lg border border-slate-200">
-              <span className="text-[11px] font-medium text-slate-500 px-1">分組:</span>
-              <select
-                value={groupBy}
-                onChange={(e) => onGroupByChange(e.target.value as TableGroupBy)}
-                className="bg-white border border-slate-300 rounded-md text-xs px-2 py-1 outline-none font-medium"
-              >
-                {GROUP_DIMENSION_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-                <option value="none">無分組</option>
-              </select>
-            </div>
+          {showControls && (
+            <div className="flex flex-wrap items-center gap-2">
+              {visibleGroupOptions.length > 0 && (
+                <div className="flex items-center space-x-1.5 bg-slate-50 p-1 rounded-lg border border-slate-200">
+                  <span className="text-[11px] font-medium text-slate-500 px-1">分組:</span>
+                  <select
+                    value={groupBy}
+                    onChange={(e) => onGroupByChange(e.target.value as TableGroupBy)}
+                    className="bg-white border border-slate-300 rounded-md text-xs px-2 py-1 outline-none font-medium"
+                  >
+                    {visibleGroupOptions.map((dim) => (
+                      <option key={dim} value={dim}>
+                        {TABLE_GROUP_LABEL_MAP[dim]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
-            <div className="flex items-center space-x-1.5 bg-slate-50 p-1 rounded-lg border border-slate-200">
-              <span className="text-[11px] font-medium text-slate-500 px-1">排序:</span>
-              <select
-                value={sortBy}
-                onChange={(e) => onSortByChange(e.target.value as TableSortBy)}
-                className="bg-white border border-slate-300 rounded-md text-xs px-2 py-1 outline-none font-medium"
-              >
-                {TABLE_SORT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => onSortDirChange(sortDir === 'asc' ? 'desc' : 'asc')}
-                title="切換排序方向"
-                className="inline-flex items-center space-x-1 bg-white hover:bg-slate-100 border border-slate-300 rounded-md text-xs px-2 py-1 font-medium text-slate-700 transition whitespace-nowrap"
-              >
-                {sortDir === 'desc' ? (
-                  <ArrowDown className="w-3.5 h-3.5 text-sky-600" />
-                ) : (
-                  <ArrowUp className="w-3.5 h-3.5 text-sky-600" />
-                )}
-                <span>{getTableSortDirectionLabel(sortBy, sortDir)}</span>
-              </button>
+              {visibleSortOptions.length > 0 && (
+                <div className="flex items-center space-x-1.5 bg-slate-50 p-1 rounded-lg border border-slate-200">
+                  <span className="text-[11px] font-medium text-slate-500 px-1">排序:</span>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => onSortByChange(e.target.value as TableSortBy)}
+                    className="bg-white border border-slate-300 rounded-md text-xs px-2 py-1 outline-none font-medium"
+                  >
+                    {visibleSortOptions.map((sortKey) => (
+                      <option key={sortKey} value={sortKey}>
+                        {TABLE_SORT_LABEL_MAP[sortKey]}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => onSortDirChange(sortDir === 'asc' ? 'desc' : 'asc')}
+                    title="切換排序方向"
+                    className="inline-flex items-center space-x-1 bg-white hover:bg-slate-100 border border-slate-300 rounded-md text-xs px-2 py-1 font-medium text-slate-700 transition whitespace-nowrap"
+                  >
+                    {sortDir === 'desc' ? (
+                      <ArrowDown className="w-3.5 h-3.5 text-sky-600" />
+                    ) : (
+                      <ArrowUp className="w-3.5 h-3.5 text-sky-600" />
+                    )}
+                    <span>{getTableSortDirectionLabel(sortBy, sortDir)}</span>
+                  </button>
+                </div>
+              )}
             </div>
-          </div>
+          )}
         </div>
 
         {/* Multi-Selection Filters Bar */}

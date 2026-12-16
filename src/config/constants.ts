@@ -5,6 +5,7 @@ import type {
   FullTestFilter,
   GroupDimension,
   KnownGasType,
+  MultiFilterKey,
   MultiFilterValues,
   NewTuFormState,
   QcStatus,
@@ -13,7 +14,9 @@ import type {
   ScheduleStatus,
   SortDirection,
   StartupTab,
+  TableGroupBy,
   TableSortBy,
+  ViewDisplayConfig,
 } from '../types/qc';
 
 export const DATA_STORAGE_KEY = 'mgps_qc_data_v5';
@@ -25,6 +28,8 @@ export const INSPECTORS_STORAGE_KEY = 'mgps_qc_inspectors_v1';
 export const QUICK_REMARKS_STORAGE_KEY = 'mgps_qc_quick_remarks_v1';
 export const QC_TEST_CRITERIA_STORAGE_KEY = 'mgps_qc_test_criteria_v1';
 export const REPORT_COLUMNS_STORAGE_KEY = 'mgps_qc_report_columns_v1';
+export const VIEW_DISPLAY_CONFIG_STORAGE_KEY = 'mgps_qc_view_display_config_v1';
+export const UNASSIGNED_INSPECTOR_FILTER = '__unassigned__';
 export const HANDOVER_MESSAGES_STORAGE_KEY = 'mgps_qc_handover_messages_v1';
 export const QC_SCHEDULES_STORAGE_KEY = 'mgps_qc_schedules_v1';
 export const ROSTER_PREFS_STORAGE_KEY = 'mgps_qc_roster_prefs_v1';
@@ -154,6 +159,80 @@ export const GROUP_DIMENSION_OPTIONS: Array<{ value: GroupDimension; label: stri
   { value: 'supply', label: '依 AVSU' },
   { value: 'gasType', label: '依氣體種類' },
 ];
+
+export const TABLE_GROUP_LABEL_MAP: Record<TableGroupBy, string> = {
+  status: '依 QC 狀態',
+  schedule: '依完成時效',
+  tower: '依大樓/座',
+  floor: '依樓層',
+  supply: '依 AVSU',
+  gasType: '依氣體種類',
+  none: '無分組',
+};
+
+export const DASHBOARD_SORT_LABEL_MAP: Record<DashboardSortBy, string> = {
+  total: '點位數量',
+  passRate: '合格率',
+  defect: '缺失數量',
+  delayed: '延誤數量',
+  onTimeRate: '準時率',
+  name: '名稱',
+};
+
+export const TABLE_SORT_LABEL_MAP: Record<TableSortBy, string> = {
+  tuNo: 'TU 編號',
+  tuNoIgnoreGas: 'TU 編號（無視氣體）',
+  status: 'QC 狀態',
+};
+
+export const MULTI_FILTER_LABEL_MAP: Record<MultiFilterKey, string> = {
+  status: 'QC 狀態',
+  schedule: '完成時效',
+  fullTest: '測試類型',
+  inspector: 'QC',
+  tower: '大樓/座',
+  floor: '樓層',
+  supply: 'AVSU',
+  gas: '氣體種類',
+};
+
+export const DEFAULT_VIEW_DISPLAY_CONFIG: ViewDisplayConfig = {
+  showGrouping: true,
+  groupOptions: [
+    { key: 'status', visible: true },
+    { key: 'schedule', visible: true },
+    { key: 'tower', visible: true },
+    { key: 'floor', visible: true },
+    { key: 'supply', visible: true },
+    { key: 'gasType', visible: true },
+    { key: 'none', visible: true },
+  ],
+  showSorting: true,
+  dashboardSortOptions: [
+    { key: 'total', visible: true },
+    { key: 'passRate', visible: true },
+    { key: 'defect', visible: true },
+    { key: 'delayed', visible: true },
+    { key: 'onTimeRate', visible: true },
+    { key: 'name', visible: true },
+  ],
+  tableSortOptions: [
+    { key: 'tuNo', visible: true },
+    { key: 'tuNoIgnoreGas', visible: true },
+    { key: 'status', visible: true },
+  ],
+  showFilters: true,
+  filterOptions: [
+    { key: 'status', visible: true },
+    { key: 'schedule', visible: true },
+    { key: 'fullTest', visible: true },
+    { key: 'inspector', visible: true },
+    { key: 'tower', visible: true },
+    { key: 'floor', visible: true },
+    { key: 'supply', visible: true },
+    { key: 'gas', visible: true },
+  ],
+};
 
 export const SCHEDULE_STATUS_MAP: Record<
   ScheduleStatus,
@@ -304,6 +383,7 @@ export const EMPTY_MULTI_FILTERS: MultiFilterValues = {
   status: [],
   schedule: [],
   fullTest: [],
+  inspector: [],
   supply: [],
   tower: [],
   floor: [],

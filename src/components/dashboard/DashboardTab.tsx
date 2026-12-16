@@ -8,8 +8,8 @@ import {
   SearchX,
 } from 'lucide-react';
 import {
-  DASHBOARD_SORT_OPTIONS,
-  GROUP_DIMENSION_OPTIONS,
+  DASHBOARD_SORT_LABEL_MAP,
+  TABLE_GROUP_LABEL_MAP,
   getDashboardSortDirectionLabel,
   getGasConfig,
 } from '../../config/constants';
@@ -19,7 +19,12 @@ import type {
   GroupDimension,
   GroupingAnalysisResult,
   SortDirection,
+  ViewDisplayConfig,
 } from '../../types/qc';
+import {
+  getVisibleDashboardGroupOptions,
+  getVisibleDashboardSortOptions,
+} from '../../utils/viewDisplay';
 import { MultiFilterBar, type MultiFilterBarProps } from '../MultiFilterBar';
 
 interface DashboardTabProps {
@@ -32,6 +37,7 @@ interface DashboardTabProps {
   groupingAnalysis: GroupingAnalysisResult;
   onInspectGroup: (group: GroupAnalysisItem) => void;
   hasAnyData: boolean;
+  viewDisplayConfig: ViewDisplayConfig;
   filterBarProps: MultiFilterBarProps;
 }
 
@@ -45,8 +51,12 @@ export function DashboardTab({
   groupingAnalysis,
   onInspectGroup,
   hasAnyData,
+  viewDisplayConfig,
   filterBarProps,
 }: DashboardTabProps) {
+  const visibleGroupOptions = getVisibleDashboardGroupOptions(viewDisplayConfig);
+  const visibleSortOptions = getVisibleDashboardSortOptions(viewDisplayConfig);
+  const showControls = visibleGroupOptions.length > 0 || visibleSortOptions.length > 0;
   return (
     <div className="space-y-6">
       {/* Grouping Analysis Control Panel */}
@@ -59,52 +69,62 @@ export function DashboardTab({
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Grouping Dimension Switcher */}
-            <div className="flex items-center space-x-2">
-              <span className="text-xs font-medium text-slate-500 whitespace-nowrap">分組:</span>
-              <select
-                value={dashboardGroupBy}
-                onChange={(e) => onGroupByChange(e.target.value as GroupDimension)}
-                className="bg-white border border-slate-300 rounded-lg text-xs px-2.5 py-1.5 focus:ring-2 focus:ring-sky-500 outline-none"
-              >
-                {GROUP_DIMENSION_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {showControls && (
+            <div className="flex flex-wrap items-center gap-3">
+              {/* Grouping Dimension Switcher */}
+              {visibleGroupOptions.length > 0 && (
+                <div className="flex items-center space-x-2">
+                  <span className="text-xs font-medium text-slate-500 whitespace-nowrap">
+                    分組:
+                  </span>
+                  <select
+                    value={dashboardGroupBy}
+                    onChange={(e) => onGroupByChange(e.target.value as GroupDimension)}
+                    className="bg-white border border-slate-300 rounded-lg text-xs px-2.5 py-1.5 focus:ring-2 focus:ring-sky-500 outline-none"
+                  >
+                    {visibleGroupOptions.map((dim) => (
+                      <option key={dim} value={dim}>
+                        {TABLE_GROUP_LABEL_MAP[dim]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
-            {/* Sorting Switcher */}
-            <div className="flex items-center space-x-1.5">
-              <span className="text-xs font-medium text-slate-500 whitespace-nowrap">排序:</span>
-              <select
-                value={dashboardSort}
-                onChange={(e) => onSortChange(e.target.value as DashboardSortBy)}
-                className="bg-white border border-slate-300 rounded-lg text-xs px-2.5 py-1.5 focus:ring-2 focus:ring-sky-500 outline-none"
-              >
-                {DASHBOARD_SORT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => onSortDirChange(dashboardSortDir === 'desc' ? 'asc' : 'desc')}
-                title="切換排序方向"
-                className="inline-flex items-center space-x-1 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg text-xs px-2.5 py-1.5 font-medium text-slate-700 transition whitespace-nowrap"
-              >
-                {dashboardSortDir === 'desc' ? (
-                  <ArrowDown className="w-3.5 h-3.5 text-sky-600" />
-                ) : (
-                  <ArrowUp className="w-3.5 h-3.5 text-sky-600" />
-                )}
-                <span>{getDashboardSortDirectionLabel(dashboardSort, dashboardSortDir)}</span>
-              </button>
+              {/* Sorting Switcher */}
+              {visibleSortOptions.length > 0 && (
+                <div className="flex items-center space-x-1.5">
+                  <span className="text-xs font-medium text-slate-500 whitespace-nowrap">
+                    排序:
+                  </span>
+                  <select
+                    value={dashboardSort}
+                    onChange={(e) => onSortChange(e.target.value as DashboardSortBy)}
+                    className="bg-white border border-slate-300 rounded-lg text-xs px-2.5 py-1.5 focus:ring-2 focus:ring-sky-500 outline-none"
+                  >
+                    {visibleSortOptions.map((sortKey) => (
+                      <option key={sortKey} value={sortKey}>
+                        {DASHBOARD_SORT_LABEL_MAP[sortKey]}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => onSortDirChange(dashboardSortDir === 'desc' ? 'asc' : 'desc')}
+                    title="切換排序方向"
+                    className="inline-flex items-center space-x-1 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg text-xs px-2.5 py-1.5 font-medium text-slate-700 transition whitespace-nowrap"
+                  >
+                    {dashboardSortDir === 'desc' ? (
+                      <ArrowDown className="w-3.5 h-3.5 text-sky-600" />
+                    ) : (
+                      <ArrowUp className="w-3.5 h-3.5 text-sky-600" />
+                    )}
+                    <span>{getDashboardSortDirectionLabel(dashboardSort, dashboardSortDir)}</span>
+                  </button>
+                </div>
+              )}
             </div>
-          </div>
+          )}
         </div>
 
         {/* Multi-Selection Filters Bar */}

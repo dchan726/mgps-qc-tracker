@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { UNASSIGNED_INSPECTOR_FILTER } from '../config/constants';
 import type { TuItem } from '../types/qc';
 import {
   computeCascadingFilterOptions,
   computeGroupingAnalysis,
   computeQcPerformanceStats,
   computeStats,
+  extractUniqueInspectors,
   extractUniqueOptions,
   filterAndSortItems,
+  getItemInspectors,
   groupItemsByDimension,
   pruneCascadingFilters,
 } from '../utils/analytics';
@@ -276,6 +279,7 @@ describe('analytics', () => {
       status: ['Completed'],
       schedule: ['on_time'],
       fullTest: ['full_test'],
+      inspector: ['陳大文'],
       tower: ['T4'],
       floor: ['7/F', '4/F'],
       supply: ['T5/7F/AVSU701', 'T4/4F/AVSU401'],
@@ -285,6 +289,7 @@ describe('analytics', () => {
       status: ['Completed'],
       schedule: ['on_time'],
       fullTest: ['full_test'],
+      inspector: ['陳大文'],
       tower: ['T4'],
       floor: ['4/F'],
       supply: ['T4/4F/AVSU401'],
@@ -512,5 +517,93 @@ describe('analytics', () => {
       defect: 1,
       workDays: 1,
     });
+  });
+
+  it('filters by QC inspector across formal & cylinder test results and supports unassigned option', () => {
+    const items: TuItem[] = [
+      makeItem({
+        id: 'i1',
+        tuNo: 'T5/7F/AVSU701/TU/OXY/01',
+        status: 'Completed',
+        inspectedBy: '陳大文',
+      }),
+      makeItem({
+        id: 'i2',
+        tuNo: 'T5/7F/AVSU701/TU/OXY/02',
+        status: 'Pending',
+        inspectedBy: '',
+        isCylinderTest: true,
+        cylinderTestResults: {
+          cyl_oxy_conc: { value: '99.8', inspectedBy: '李小明' },
+        },
+      }),
+      makeItem({
+        id: 'i3',
+        tuNo: 'T5/7F/AVSU701/TU/OXY/03',
+        status: 'Completed',
+        inspectedBy: '陳大文',
+        isCylinderTest: true,
+        cylinderTestResults: {
+          cyl_oxy_conc: { value: '99.9', inspectedBy: '李小明' },
+        },
+      }),
+      makeItem({
+        id: 'i4',
+        tuNo: 'T5/7F/AVSU701/TU/OXY/04',
+        status: 'Pending',
+        inspectedBy: '',
+        isCylinderTest: false,
+        cylinderTestResults: {
+          // stale cylinder data when isCylinderTest is false should be ignored
+          cyl_oxy_conc: { value: '99.9', inspectedBy: '舊人員' },
+        },
+      }),
+    ];
+
+    expect(getItemInspectors(items[2])).toEqual(['陳大文', '李小明']);
+    expect(getItemInspectors(items[3])).toEqual([]);
+
+    expect(extractUniqueInspectors(items, ['王五', '陳大文'])).toEqual([
+      '王五',
+      '陳大文',
+      '李小明',
+    ]);
+
+    const baseCriteria = {
+      searchQuery: '',
+      filterGas: [],
+      filterStatus: [],
+      filterSupply: [],
+      filterTower: [],
+      filterFloor: [],
+    };
+
+    const byChan = filterAndSortItems(
+      items,
+      { ...baseCriteria, filterInspector: ['陳大文'] },
+      'tuNo',
+    );
+    expect(byChan.map((i) => i.id)).toEqual(['i1', 'i3']);
+
+    const byLee = filterAndSortItems(
+      items,
+      { ...baseCriteria, filterInspector: ['李小明'] },
+      'tuNo',
+    );
+    expect(byLee.map((i) => i.id)).toEqual(['i2', 'i3']);
+
+    const unassigned = filterAndSortItems(
+      items,
+      { ...baseCriteria, filterInspector: [UNASSIGNED_INSPECTOR_FILTER] },
+      'tuNo',
+    );
+    expect(unassigned.map((i) => i.id)).toEqual(['i4']);
+
+    const leeOrUnassigned = filterAndSortItems(
+      items,
+      { ...baseCriteria, filterInspector: ['李小明', UNASSIGNED_INSPECTOR_FILTER] },
+      'tuNo',
+    );
+    expect(leeOrUnassigned.map((i) => i.id)).toEqual(['i2', 'i3', 'i4']);
   });
 });

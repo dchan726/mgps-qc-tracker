@@ -1,4 +1,4 @@
-import { GAS_KEYS, STATUS_KEYS } from '../config/constants';
+import { GAS_KEYS, STATUS_KEYS, UNASSIGNED_INSPECTOR_FILTER } from '../config/constants';
 import type {
   DashboardSortBy,
   FilterCriteria,
@@ -30,6 +30,49 @@ import {
   getItemTestCounts,
 } from './qcCriteria';
 import { computeScheduleStats, evaluateItemSchedule } from './schedule';
+
+export const getItemInspectors = (item: TuItem): string[] => {
+  const names = new Set<string>();
+  const main = String(item.inspectedBy || '').trim();
+  if (main) names.add(main);
+  if (item.isCylinderTest && item.cylinderTestResults) {
+    Object.values(item.cylinderTestResults).forEach((res) => {
+      const cyl = String(res?.inspectedBy || '').trim();
+      if (cyl) names.add(cyl);
+    });
+  }
+  return Array.from(names);
+};
+
+export const extractUniqueInspectors = (data: TuItem[], rosterNames: string[] = []): string[] => {
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  rosterNames.forEach((raw) => {
+    const name = String(raw || '').trim();
+    if (name && !seen.has(name)) {
+      seen.add(name);
+      result.push(name);
+    }
+  });
+
+  const extras = new Set<string>();
+  for (const item of data) {
+    if (!item) continue;
+    getItemInspectors(item).forEach((name) => {
+      if (!seen.has(name)) extras.add(name);
+    });
+  }
+
+  Array.from(extras)
+    .sort((a, b) => a.localeCompare(b, 'zh-Hant'))
+    .forEach((name) => {
+      seen.add(name);
+      result.push(name);
+    });
+
+  return result;
+};
 
 export const filterAndSortItems = (
   data: TuItem[],
@@ -75,6 +118,16 @@ export const filterAndSortItems = (
         (fullTestFilter.includes('full_test') && Boolean(item.isFullTest)) ||
         (fullTestFilter.includes('cylinder_test') && Boolean(item.isCylinderTest)) ||
         (fullTestFilter.includes('standard') && !item.isFullTest && !item.isCylinderTest);
+      const inspectorFilter = criteria.filterInspector || [];
+      const matchInspector =
+        inspectorFilter.length === 0 ||
+        (() => {
+          const itemInspectors = getItemInspectors(item);
+          if (itemInspectors.length === 0) {
+            return inspectorFilter.includes(UNASSIGNED_INSPECTOR_FILTER);
+          }
+          return itemInspectors.some((name) => inspectorFilter.includes(name));
+        })();
       const matchSupply =
         criteria.filterSupply.length === 0 || criteria.filterSupply.includes(cleanSupply);
       const matchTower =
@@ -88,6 +141,7 @@ export const filterAndSortItems = (
         matchStatus &&
         matchSchedule &&
         matchFullTest &&
+        matchInspector &&
         matchSupply &&
         matchTower &&
         matchFloor
