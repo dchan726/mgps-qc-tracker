@@ -9,6 +9,7 @@ import {
   ClipboardPlus,
   Edit3,
   FlaskConical,
+  User,
   X,
   XCircle,
 } from 'lucide-react';
@@ -687,6 +688,10 @@ export function TuTestModal({
                   </div>
                   {canEditCylTime ? (
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-md bg-white border border-amber-200 text-slate-700 font-medium">
+                        <User className="w-3 h-3 text-amber-600" />
+                        <span>{cylMeta.inspectedBy || '—'}</span>
+                      </span>
                       <span className="inline-flex items-center space-x-1 text-slate-500 font-medium">
                         <CalendarClock className="w-3.5 h-3.5 text-amber-600" />
                         <span>檢測日期時間</span>
@@ -727,8 +732,11 @@ export function TuTestModal({
                     </div>
                   ) : (
                     cylMeta.hasAnyEntries && (
-                      <span className="text-[11px] text-slate-500 font-mono">
-                        {cylMeta.inspectedBy || '—'} · {formatDisplayTime(cylMeta.inspectedAt)}
+                      <span className="inline-flex items-center space-x-1 text-[11px] text-slate-500 font-mono">
+                        <User className="w-3 h-3 text-amber-600" />
+                        <span>
+                          {cylMeta.inspectedBy || '—'} · {formatDisplayTime(cylMeta.inspectedAt)}
+                        </span>
                       </span>
                     )
                   )}
@@ -817,12 +825,18 @@ export function TuTestModal({
                 )}
               </div>
 
-              {/* Formal Inspection Date & Time */}
+              {/* Formal Inspection Inspector & Date/Time */}
               <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
-                <span className="inline-flex items-center space-x-1.5 font-semibold text-slate-700">
-                  <CalendarClock className="w-3.5 h-3.5 text-sky-600" />
-                  <span>檢測日期時間</span>
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center space-x-1.5 font-semibold text-slate-700">
+                    <CalendarClock className="w-3.5 h-3.5 text-sky-600" />
+                    <span>檢測日期時間</span>
+                  </span>
+                  <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] text-slate-700 font-medium">
+                    <User className="w-3 h-3 text-sky-600" />
+                    <span>{item.inspectedBy || '—'}</span>
+                  </span>
+                </div>
                 {canEditFormalTime ? (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <input
@@ -861,7 +875,7 @@ export function TuTestModal({
                   </div>
                 ) : (
                   <span className="text-[11px] text-slate-500 font-mono">
-                    {item.inspectedBy || '—'} · {formatDisplayTime(item.inspectedAt)}
+                    {formatDisplayTime(item.inspectedAt)}
                   </span>
                 )}
               </div>

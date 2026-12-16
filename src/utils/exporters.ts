@@ -23,6 +23,7 @@ import {
   type DailyReportData,
   type DailyReportEntry,
 } from './dailyReport';
+import { getCylinderInspectionMeta } from './inspectionTime';
 import { cleanSupplyZone, sanitizeItem } from './normalizers';
 import {
   DEFAULT_HTM0201_CRITERIA,
@@ -63,6 +64,8 @@ export const exportItemsToCsv = (
     'QC Status',
     'QC Test Results',
     'Cylinder Test Results',
+    'Cylinder Inspected By',
+    'Cylinder Inspected At',
     'Target Date',
     'Schedule Status',
     'Delay Days',
@@ -78,6 +81,7 @@ export const exportItemsToCsv = (
     const testSummary = formatTestResultsSummary(d, qcCriteria);
     const cylStatus = getCylinderOverallStatus(d, qcCriteria);
     const cylSummary = formatCylinderResultsSummary(d, qcCriteria);
+    const cylMeta = d.isCylinderTest ? getCylinderInspectionMeta(d) : null;
     return [
       `"${d.floor || ''}"`,
       `"${cleanSupplyZone(d.supply, d.tuNo)}"`,
@@ -92,6 +96,8 @@ export const exportItemsToCsv = (
       `"${getStatusConfig(d.status).label}"`,
       `"${testSummary.replace(/"/g, '""')}"`,
       `"${cylSummary.replace(/"/g, '""')}"`,
+      `"${(cylMeta?.inspectedBy || '').replace(/"/g, '""')}"`,
+      `"${cylMeta?.inspectedAt ? new Date(cylMeta.inspectedAt).toLocaleString('zh-HK') : ''}"`,
       `"${d.targetDate || ''}"`,
       `"${SCHEDULE_STATUS_MAP[sched.status].label}"`,
       String(sched.delayDays),

@@ -15,6 +15,7 @@ import {
   getStatusConfig,
 } from '../../config/constants';
 import type { QcStatus, QcTestCriteriaByGas, TuItem } from '../../types/qc';
+import { getCylinderInspectionMeta } from '../../utils/inspectionTime';
 import { cleanSupplyZone, normalizeTestPointKey } from '../../utils/normalizers';
 import {
   getCylinderOverallStatus,
@@ -90,6 +91,7 @@ export function GroupTable({
   onDeleteItem,
 }: GroupTableProps) {
   const [openQuickRemarkId, setOpenQuickRemarkId] = useState<string | null>(null);
+  const [expandedCylMetaIds, setExpandedCylMetaIds] = useState<Record<string, boolean>>({});
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -185,6 +187,15 @@ export function GroupTable({
                 const scheduleCfg = SCHEDULE_STATUS_MAP[scheduleInfo.status];
                 const isChecked = canInspect && selectedIds.includes(item.id);
                 const inspectedTime = formatInspectionTime(item.inspectedAt);
+                const cylMeta = item.isCylinderTest ? getCylinderInspectionMeta(item) : null;
+                const cylInspectedTime = cylMeta ? formatInspectionTime(cylMeta.inspectedAt) : '';
+                const hasCylMetaToShow = Boolean(
+                  item.isCylinderTest &&
+                    (canViewInspectorName
+                      ? cylMeta?.inspectedBy || cylInspectedTime
+                      : cylInspectedTime),
+                );
+                const isCylMetaExpanded = Boolean(expandedCylMetaIds[item.id]);
                 const testSummary = canInspect ? summarizeItemTests(item, qcCriteria) : null;
                 const cylSummary = canInspect ? summarizeCylinderTests(item, qcCriteria) : null;
                 const cylStatus = item.isCylinderTest
@@ -434,28 +445,73 @@ export function GroupTable({
                     </td>
 
                     <td className="px-2 py-2.5 whitespace-nowrap">
-                      {canViewInspectorName ? (
-                        item.inspectedBy || inspectedTime ? (
-                          <div className="leading-tight">
-                            <div className="font-semibold text-slate-700">
-                              {item.inspectedBy || '—'}
+                      <div className="space-y-1">
+                        {canViewInspectorName ? (
+                          item.inspectedBy || inspectedTime ? (
+                            <div className="leading-tight">
+                              <div className="font-semibold text-slate-700">
+                                {item.inspectedBy || '—'}
+                              </div>
+                              {inspectedTime && (
+                                <div className="text-[10px] text-slate-400 font-mono">
+                                  {inspectedTime}
+                                </div>
+                              )}
                             </div>
-                            {inspectedTime && (
-                              <div className="text-[10px] text-slate-400 font-mono">
-                                {inspectedTime}
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )
+                        ) : inspectedTime ? (
+                          <span className="text-[11px] text-slate-600 font-mono">
+                            {inspectedTime}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+
+                        {hasCylMetaToShow && cylMeta && (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedCylMetaIds((prev) => ({
+                                  ...prev,
+                                  [item.id]: !prev[item.id],
+                                }))
+                              }
+                              className="inline-flex items-center space-x-0.5 text-[10px] font-semibold text-amber-700 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded px-1.5 py-0.5 transition"
+                            >
+                              {isCylMetaExpanded ? (
+                                <ChevronDown className="w-3 h-3" />
+                              ) : (
+                                <ChevronRight className="w-3 h-3" />
+                              )}
+                              <span>Cylinder</span>
+                            </button>
+
+                            {isCylMetaExpanded && (
+                              <div className="mt-1 pl-2 border-l-2 border-amber-300 leading-tight">
+                                {canViewInspectorName ? (
+                                  <>
+                                    <div className="font-semibold text-amber-900 text-[11px]">
+                                      {cylMeta.inspectedBy || '—'}
+                                    </div>
+                                    {cylInspectedTime && (
+                                      <div className="text-[10px] text-slate-500 font-mono">
+                                        {cylInspectedTime}
+                                      </div>
+                                    )}
+                                  </>
+                                ) : (
+                                  <div className="text-[10px] text-slate-600 font-mono">
+                                    {cylInspectedTime || '—'}
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )
-                      ) : inspectedTime ? (
-                        <span className="text-[11px] text-slate-600 font-mono">
-                          {inspectedTime}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
+                        )}
+                      </div>
                     </td>
 
                     {canManageData && (
