@@ -35,6 +35,7 @@ import {
   formatCriterionLimit,
   getApplicableCriteria,
   getCylinderCriteria,
+  getCylinderOverallStatus,
   getSuggestedOverallStatus,
   sanitizeTestResultsMap,
   summarizeCylinderTests,
@@ -71,6 +72,7 @@ interface TuTestModalProps {
       isFullTest: boolean;
       cylinderTestResults: QcTestResultsMap;
       isCylinderTest: boolean;
+      cylinderStatus?: QcStatus;
       status: QcStatus;
       remark: string;
       formalInspectedAt?: string;
@@ -100,6 +102,8 @@ export function TuTestModal({
   const [results, setResults] = useState<QcTestResultsMap>({});
   const [isCylinderTest, setIsCylinderTest] = useState(false);
   const [cylinderResults, setCylinderResults] = useState<QcTestResultsMap>({});
+  const [cylinderStatus, setCylinderStatus] = useState<QcStatus>('Pending');
+  const [manualCylStatusOverride, setManualCylStatusOverride] = useState(false);
   const [status, setStatus] = useState<QcStatus>('Pending');
   const [manualStatusOverride, setManualStatusOverride] = useState(false);
   const [remark, setRemark] = useState('');
@@ -121,20 +125,23 @@ export function TuTestModal({
     setResults(item.testResults ? { ...item.testResults } : {});
     setIsCylinderTest(Boolean(item.isCylinderTest));
     setCylinderResults(item.cylinderTestResults ? { ...item.cylinderTestResults } : {});
+    setCylinderStatus(getCylinderOverallStatus(item, qcCriteria) || 'Pending');
+    setManualCylStatusOverride(false);
     setStatus(item.status);
     setManualStatusOverride(false);
     setRemark(item.remark || '');
-    setFormalDateTime(toLocalDatetimeInput(item.inspectedAt));
+    const nowLocal = getNowLocalDatetimeInput();
+    setFormalDateTime(item.inspectedAt ? toLocalDatetimeInput(item.inspectedAt) : nowLocal);
     setFormalTimeEdited(false);
-    const cylMeta = getCylinderInspectionMeta(item.cylinderTestResults, actorName);
+    const cylMeta = getCylinderInspectionMeta(item, actorName);
     const initialCylIso =
       role === 'qc' && cylMeta.hasOwnEntries
         ? cylMeta.ownInspectedAt || cylMeta.inspectedAt
         : cylMeta.inspectedAt;
-    setCylinderDateTime(toLocalDatetimeInput(initialCylIso));
+    setCylinderDateTime(initialCylIso ? toLocalDatetimeInput(initialCylIso) : nowLocal);
     setCylinderTimeEdited(false);
     setIsSaving(false);
-  }, [item, actorName, role]);
+  }, [item, actorName, role, qcCriteria]);
 
   const applicableCriteria = useMemo(
     () => (item ? getApplicableCriteria(qcCriteria, item.gasType, isFullTest) : []),
@@ -172,21 +179,21 @@ export function TuTestModal({
             { gasType: item.gasType, isCylinderTest, cylinderTestResults: cylinderResults },
             qcCriteria,
           )
-        : { total: 0, tested: 0, passed: 0, failed: 0 },
+        : { total: 0, tested: 0, passed: 0, failed: 0, suggestedStatus: null },
     [item, isCylinderTest, cylinderResults, qcCriteria],
   );
 
-  const suggestedOverallStatus = useMemo(
-    () => getSuggestedOverallStatus(summary, cylinderSummary),
-    [summary, cylinderSummary],
-  );
+  const suggestedOverallStatus = useMemo(() => getSuggestedOverallStatus(summary), [summary]);
 
   if (!item) return null;
 
   const gasCfg = getGasConfig(item.gasType);
   const statusCfg = getStatusConfig(status);
+  const cylStatusCfg = getStatusConfig(cylinderStatus);
   const floorLabel = extractFloor(item.floor, item.supply, item.tuNo);
   const supplyLabel = cleanSupplyZone(item.supply, item.tuNo);
+
+  const initialCylStatus: QcStatus = getCylinderOverallStatus(item, qcCriteria) || 'Pending';
 
   const hasFormalChanges =
     status !== item.status ||
@@ -196,12 +203,13 @@ export function TuTestModal({
       JSON.stringify(sanitizeTestResultsMap(item.testResults) || {});
 
   const hasCylinderChanges =
+    (isCylinderTest && cylinderStatus !== initialCylStatus) ||
     JSON.stringify(sanitizeTestResultsMap(cylinderResults) || {}) !==
-    JSON.stringify(sanitizeTestResultsMap(item.cylinderTestResults) || {});
+      JSON.stringify(sanitizeTestResultsMap(item.cylinderTestResults) || {});
 
   const canEditFormalTime = canEditFormalInspectionTime(item, role, actorName, hasFormalChanges);
   const canEditCylTime = canEditCylinderInspectionTime(item, role, actorName, hasCylinderChanges);
-  const cylMeta = getCylinderInspectionMeta(item.cylinderTestResults, actorName);
+  const cylMeta = getCylinderInspectionMeta(item, actorName);
 
   const parsedFormalIso = fromLocalDatetimeInput(formalDateTime);
   const parsedCylinderIso = fromLocalDatetimeInput(cylinderDateTime);
@@ -216,22 +224,28 @@ export function TuTestModal({
     nextCylResults: QcTestResultsMap,
     nextCylinderTest: boolean,
   ) => {
-    if (manualStatusOverride) return;
-    const nextMain = summarizeItemTests(
-      { gasType: item.gasType, isFullTest: nextFullTest, testResults: nextResults },
-      qcCriteria,
-    );
-    const nextCyl = summarizeCylinderTests(
-      {
-        gasType: item.gasType,
-        isCylinderTest: nextCylinderTest,
-        cylinderTestResults: nextCylResults,
-      },
-      qcCriteria,
-    );
-    const suggested = getSuggestedOverallStatus(nextMain, nextCyl);
-    if (suggested) {
-      setStatus(suggested);
+    if (!manualStatusOverride) {
+      const nextMain = summarizeItemTests(
+        { gasType: item.gasType, isFullTest: nextFullTest, testResults: nextResults },
+        qcCriteria,
+      );
+      const suggested = getSuggestedOverallStatus(nextMain);
+      if (suggested) {
+        setStatus(suggested);
+      }
+    }
+    if (nextCylinderTest && !manualCylStatusOverride) {
+      const nextCyl = summarizeCylinderTests(
+        {
+          gasType: item.gasType,
+          isCylinderTest: nextCylinderTest,
+          cylinderTestResults: nextCylResults,
+        },
+        qcCriteria,
+      );
+      if (nextCyl.suggestedStatus) {
+        setCylinderStatus(nextCyl.suggestedStatus);
+      }
     }
   };
 
@@ -363,6 +377,7 @@ export function TuTestModal({
         isFullTest,
         cylinderTestResults: cylinderResults,
         isCylinderTest,
+        ...(isCylinderTest ? { cylinderStatus } : {}),
         status,
         remark,
         ...(formalTimeEdited ? { formalInspectedAt: parsedFormalIso, formalTimeEdited: true } : {}),
@@ -635,9 +650,41 @@ export function TuTestModal({
 
             {/* Cylinder Test Criteria (independent record) */}
             {isCylinderTest && (
-              <div className="space-y-2">
+              <div className="space-y-2.5 bg-amber-50/30 border border-amber-200/80 rounded-xl p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold text-amber-800 text-xs">Cylinder Test</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-amber-800 text-xs">Cylinder Test</span>
+                    <select
+                      value={cylinderStatus}
+                      onChange={(e) => {
+                        setCylinderStatus(e.target.value as QcStatus);
+                        setManualCylStatusOverride(true);
+                      }}
+                      className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border outline-none cursor-pointer ${cylStatusCfg.badgeBg} ${cylStatusCfg.border}`}
+                    >
+                      <option value="Pending">未開始</option>
+                      <option value="Completed">已合格完成</option>
+                      <option value="Defect">有缺失/需跟進</option>
+                    </select>
+                    {cylinderSummary.suggestedStatus &&
+                      cylinderSummary.suggestedStatus !== cylinderStatus && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (cylinderSummary.suggestedStatus) {
+                              setCylinderStatus(cylinderSummary.suggestedStatus);
+                              setManualCylStatusOverride(false);
+                            }
+                          }}
+                          className="inline-flex items-center space-x-1 text-[10px] font-semibold text-amber-700 bg-amber-100/80 border border-amber-300 px-2 py-0.5 rounded-lg hover:bg-amber-200/70 transition"
+                        >
+                          <AlertCircle className="w-3 h-3" />
+                          <span>
+                            建議設為「{getStatusConfig(cylinderSummary.suggestedStatus).label}」
+                          </span>
+                        </button>
+                      )}
+                  </div>
                   {canEditCylTime ? (
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                       <span className="inline-flex items-center space-x-1 text-slate-500 font-medium">

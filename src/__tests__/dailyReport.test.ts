@@ -295,6 +295,25 @@ describe('dailyReport', () => {
       { gasType: 'ENTONOX', mode: 'formal', criterionId: 'entonox_o2', avg: '50.00', count: 2 },
       { gasType: 'ENTONOX', mode: 'formal', criterionId: 'entonox_n2o', avg: '50.00', count: 2 },
     ]);
+
+    // Independent cylinderStatus === 'Completed' without numeric results still appears in Cylinder section
+    const batchCompletedCyl = makeItem({
+      id: 'c-batch',
+      tuNo: 'T5/7F/AVSU701/TU/OXY/09',
+      gasType: 'OXY',
+      status: 'Pending',
+      isCylinderTest: true,
+      cylinderStatus: 'Completed',
+      cylinderInspectedBy: '李小明',
+      cylinderInspectedAt: '2026-12-15T06:30:00.000Z',
+    });
+    const batchReport = buildDailyReport([batchCompletedCyl], DEFAULT_HTM0201_CRITERIA, baseFilters());
+    expect(batchReport.totalCount).toBe(1);
+    expect(batchReport.cylinderCount).toBe(1);
+    expect(batchReport.sections[0].cylinderRows[0]).toMatchObject({
+      resultStatus: 'Completed',
+      inspector: '李小明',
+    });
   });
 
   it('sanitizes custom report columns, preserves order, appends missing keys, and guards against empty visibility', () => {

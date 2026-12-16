@@ -131,6 +131,9 @@ export interface TuItem {
   isFullTest?: boolean;
   testResults?: QcTestResultsMap;
   isCylinderTest?: boolean;
+  cylinderStatus?: QcStatus;
+  cylinderInspectedBy?: string;
+  cylinderInspectedAt?: string;
   cylinderTestResults?: QcTestResultsMap;
   inspectedBy: string;
   inspectedAt: string;

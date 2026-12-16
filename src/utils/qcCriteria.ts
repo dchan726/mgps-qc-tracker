@@ -884,6 +884,7 @@ export interface CylinderTestSummary {
   tested: number;
   passed: number;
   failed: number;
+  suggestedStatus: QcStatus | null;
 }
 
 /**
@@ -894,7 +895,7 @@ export const summarizeCylinderTests = (
   criteriaByGas: QcTestCriteriaByGas,
 ): CylinderTestSummary => {
   if (!item.isCylinderTest) {
-    return { total: 0, tested: 0, passed: 0, failed: 0 };
+    return { total: 0, tested: 0, passed: 0, failed: 0, suggestedStatus: null };
   }
   const applicable = getCylinderCriteria(criteriaByGas, item.gasType);
   const results = item.cylinderTestResults || {};
@@ -914,18 +915,35 @@ export const summarizeCylinderTests = (
     }
   }
 
-  return { total: applicable.length, tested, passed, failed };
+  const total = applicable.length;
+  let suggestedStatus: QcStatus | null = null;
+  if (failed > 0) {
+    suggestedStatus = 'Defect';
+  } else if (total > 0 && passed === total) {
+    suggestedStatus = 'Completed';
+  }
+
+  return { total, tested, passed, failed, suggestedStatus };
 };
 
 /**
  * Resolves the independent overall status of a TU's Cylinder Test slot.
+ * Prefers explicit item.cylinderStatus when set; otherwise infers from cylinderTestResults
+ * for backward compatibility with legacy records.
  * Returns null if the item is not flagged for Cylinder Test.
  */
 export const getCylinderOverallStatus = (
-  item: Pick<TuItem, 'gasType' | 'isCylinderTest' | 'cylinderTestResults'>,
+  item: Pick<TuItem, 'gasType' | 'isCylinderTest' | 'cylinderStatus' | 'cylinderTestResults'>,
   criteriaByGas: QcTestCriteriaByGas,
 ): QcStatus | null => {
   if (!item.isCylinderTest) return null;
+  if (
+    item.cylinderStatus === 'Completed' ||
+    item.cylinderStatus === 'Defect' ||
+    item.cylinderStatus === 'Pending'
+  ) {
+    return item.cylinderStatus;
+  }
   const cyl = summarizeCylinderTests(item, criteriaByGas);
   if (cyl.failed > 0) return 'Defect';
   if (cyl.total > 0 && cyl.passed === cyl.total) return 'Completed';
@@ -946,7 +964,10 @@ export interface ItemTestSlotCounts {
  * - Cylinder Test TU = 2 test slots (1 formal + 1 independent Cylinder Test)
  */
 export const getItemTestCounts = (
-  item: Pick<TuItem, 'status' | 'gasType' | 'isCylinderTest' | 'cylinderTestResults'>,
+  item: Pick<
+    TuItem,
+    'status' | 'gasType' | 'isCylinderTest' | 'cylinderStatus' | 'cylinderTestResults'
+  >,
   criteriaByGas: QcTestCriteriaByGas,
 ): ItemTestSlotCounts => {
   let total = 1;
@@ -966,16 +987,14 @@ export const getItemTestCounts = (
 };
 
 /**
- * Computes smart suggested overall QC status combining formal tests + Cylinder Test:
- * - Any failed item in formal or Cylinder Test -> 'Defect'
- * - All formal items passed (total > 0) and no Cylinder failures -> 'Completed'
- * - Cylinder Test all-pass alone does NOT mark overall status Completed
+ * Computes smart suggested overall formal QC status from formal test entries.
+ * Cylinder Test has its own independent status and does not override formal status.
  */
 export const getSuggestedOverallStatus = (
   mainSummary: ItemTestSummary,
-  cylinderSummary: CylinderTestSummary,
+  _cylinderSummary?: CylinderTestSummary,
 ): QcStatus | null => {
-  if (mainSummary.failed > 0 || cylinderSummary.failed > 0) {
+  if (mainSummary.failed > 0) {
     return 'Defect';
   }
   if (mainSummary.total > 0 && mainSummary.passed === mainSummary.total) {

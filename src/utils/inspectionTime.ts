@@ -1,5 +1,7 @@
 import type { QcTestResultsMap, TuItem, UserRole } from '../types/qc';
 
+export type BatchTimeTargetMode = 'formal' | 'cylinder';
+
 export const toLocalDatetimeInput = (iso?: string): string => {
   if (!iso) return '';
   const d = new Date(iso);
@@ -33,21 +35,24 @@ export interface CylinderInspectionMeta {
 }
 
 export const getCylinderInspectionMeta = (
-  results: QcTestResultsMap | undefined,
+  item: Pick<TuItem, 'cylinderTestResults' | 'cylinderInspectedBy' | 'cylinderInspectedAt'>,
   actorName = '',
 ): CylinderInspectionMeta => {
-  const entries = Object.values(results || {});
-  let latestBy = '';
-  let latestAt = '';
-  let ownLatestAt = '';
-  let hasOwnEntries = false;
+  const entries = Object.values(item.cylinderTestResults || {});
+  const headerBy = String(item.cylinderInspectedBy || '').trim();
+  const headerAt = String(item.cylinderInspectedAt || '').trim();
+
+  let latestBy = headerBy;
+  let latestAt = headerAt;
+  let ownLatestAt = isOwnInspector(headerBy, actorName) ? headerAt : '';
+  let hasOwnEntries = isOwnInspector(headerBy, actorName);
 
   entries.forEach((entry) => {
     const by = String(entry?.inspectedBy || '').trim();
     const at = String(entry?.inspectedAt || '').trim();
-    if (at && (!latestAt || at >= latestAt)) {
+    if (!headerAt && at && (!latestAt || at >= latestAt)) {
       latestAt = at;
-      if (by) latestBy = by;
+      if (!headerBy && by) latestBy = by;
     } else if (!latestBy && by) {
       latestBy = by;
     }
@@ -65,7 +70,7 @@ export const getCylinderInspectionMeta = (
     inspectedAt: latestAt,
     ownInspectedAt: ownLatestAt,
     hasOwnEntries,
-    hasAnyEntries: entries.length > 0,
+    hasAnyEntries: entries.length > 0 || Boolean(headerBy || headerAt),
   };
 };
 
@@ -84,7 +89,7 @@ export const canEditFormalInspectionTime = (
 };
 
 export const canEditCylinderInspectionTime = (
-  item: Pick<TuItem, 'cylinderTestResults'>,
+  item: Pick<TuItem, 'cylinderTestResults' | 'cylinderInspectedBy' | 'cylinderInspectedAt'>,
   role: UserRole,
   actorName: string,
   hasCylinderChanges: boolean,
@@ -92,14 +97,14 @@ export const canEditCylinderInspectionTime = (
   if (role === 'admin') return true;
   if (role !== 'qc') return false;
   if (hasCylinderChanges) return true;
-  const meta = getCylinderInspectionMeta(item.cylinderTestResults, actorName);
+  const meta = getCylinderInspectionMeta(item, actorName);
   if (!meta.hasAnyEntries) return true;
   return meta.hasOwnEntries;
 };
 
 export interface BatchTimeUpdateItem {
   id: string;
-  patch: Partial<Pick<TuItem, 'inspectedAt' | 'cylinderTestResults'>>;
+  patch: Partial<Pick<TuItem, 'inspectedAt' | 'cylinderInspectedAt' | 'cylinderTestResults'>>;
 }
 
 export interface BatchTimeUpdatePlan {
@@ -109,16 +114,20 @@ export interface BatchTimeUpdatePlan {
 }
 
 /**
- * Computes per-item timestamp patches for standalone batch "套用檢測時間".
- * - Admin: updates formal inspectedAt and all cylinderTestResults entries (when isCylinderTest is enabled).
- * - QC: updates formal inspectedAt only when item.inspectedBy matches actorName,
- *       and updates cylinderTestResults entries only where entry.inspectedBy matches actorName.
- *       Items with neither own formal record nor own cylinder entries are skipped.
+ * Computes per-item timestamp patches for standalone batch inspection time buttons:
+ * - targetMode === 'formal':
+ *   - Admin: updates inspectedAt on all selected items.
+ *   - QC: updates inspectedAt only where item.inspectedBy matches actorName.
+ * - targetMode === 'cylinder':
+ *   - Only applies to items with isCylinderTest === true (non-Cylinder items are skipped).
+ *   - Admin: updates cylinderInspectedAt and all cylinderTestResults entries.
+ *   - QC: updates cylinderInspectedAt (when owning header or any cylinder entry) and own cylinderTestResults entries.
  */
 export const computeBatchTimeUpdate = (
   items: TuItem[],
   targetIds: string[],
   nextIso: string,
+  targetMode: BatchTimeTargetMode,
   role: UserRole,
   actorName: string,
 ): BatchTimeUpdatePlan => {
@@ -130,15 +139,21 @@ export const computeBatchTimeUpdate = (
   for (const item of items) {
     if (!targetSet.has(item.id)) continue;
 
-    const patch: Partial<Pick<TuItem, 'inspectedAt' | 'cylinderTestResults'>> = {};
+    const patch: Partial<
+      Pick<TuItem, 'inspectedAt' | 'cylinderInspectedAt' | 'cylinderTestResults'>
+    > = {};
     let touched = false;
 
-    if (role === 'admin') {
-      patch.inspectedAt = nextIso;
-      touched = true;
-      if (item.isCylinderTest && item.cylinderTestResults) {
-        const keys = Object.keys(item.cylinderTestResults);
-        if (keys.length > 0) {
+    if (targetMode === 'formal') {
+      if (role === 'admin' || (role === 'qc' && isOwnInspector(item.inspectedBy, actorName))) {
+        patch.inspectedAt = nextIso;
+        touched = true;
+      }
+    } else if (targetMode === 'cylinder' && item.isCylinderTest) {
+      if (role === 'admin') {
+        patch.cylinderInspectedAt = nextIso;
+        touched = true;
+        if (item.cylinderTestResults && Object.keys(item.cylinderTestResults).length > 0) {
           patch.cylinderTestResults = Object.fromEntries(
             Object.entries(item.cylinderTestResults).map(([k, entry]) => [
               k,
@@ -146,26 +161,28 @@ export const computeBatchTimeUpdate = (
             ]),
           );
         }
-      }
-    } else if (role === 'qc') {
-      if (isOwnInspector(item.inspectedBy, actorName)) {
-        patch.inspectedAt = nextIso;
-        touched = true;
-      }
+      } else if (role === 'qc') {
+        const ownsHeader = isOwnInspector(item.cylinderInspectedBy, actorName);
+        let cylEntryTouched = false;
+        let nextCylinder: QcTestResultsMap | undefined;
 
-      if (item.isCylinderTest && item.cylinderTestResults) {
-        let cylTouched = false;
-        const nextCylinder: QcTestResultsMap = {};
-        for (const [k, entry] of Object.entries(item.cylinderTestResults)) {
-          if (isOwnInspector(entry.inspectedBy, actorName)) {
-            nextCylinder[k] = { ...entry, inspectedAt: nextIso };
-            cylTouched = true;
-          } else {
-            nextCylinder[k] = entry;
+        if (item.cylinderTestResults && Object.keys(item.cylinderTestResults).length > 0) {
+          nextCylinder = {};
+          for (const [k, entry] of Object.entries(item.cylinderTestResults)) {
+            if (isOwnInspector(entry.inspectedBy, actorName)) {
+              nextCylinder[k] = { ...entry, inspectedAt: nextIso };
+              cylEntryTouched = true;
+            } else {
+              nextCylinder[k] = entry;
+            }
           }
         }
-        if (cylTouched) {
-          patch.cylinderTestResults = nextCylinder;
+
+        if (ownsHeader || cylEntryTouched) {
+          patch.cylinderInspectedAt = nextIso;
+          if (cylEntryTouched && nextCylinder) {
+            patch.cylinderTestResults = nextCylinder;
+          }
           touched = true;
         }
       }

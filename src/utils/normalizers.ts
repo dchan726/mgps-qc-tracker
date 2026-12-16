@@ -48,6 +48,11 @@ export const sanitizeItem = (item: unknown): TuItem | null => {
   const isFullTest = Boolean(raw.isFullTest);
   const testResults = sanitizeTestResultsMap(raw.testResults);
   const isCylinderTest = Boolean(raw.isCylinderTest);
+  const rawCylStatus = String(raw.cylinderStatus || '');
+  const cylinderStatus: QcStatus | undefined =
+    rawCylStatus in STATUS_MAP ? (rawCylStatus as QcStatus) : undefined;
+  const cylinderInspectedBy = String(raw.cylinderInspectedBy || '').trim();
+  const cylinderInspectedAt = String(raw.cylinderInspectedAt || '').trim();
   const cylinderTestResults = sanitizeTestResultsMap(raw.cylinderTestResults);
 
   return {
@@ -68,6 +73,9 @@ export const sanitizeItem = (item: unknown): TuItem | null => {
     ...(isFullTest ? { isFullTest: true } : {}),
     ...(testResults ? { testResults } : {}),
     ...(isCylinderTest ? { isCylinderTest: true } : {}),
+    ...(cylinderStatus ? { cylinderStatus } : {}),
+    ...(cylinderInspectedBy ? { cylinderInspectedBy } : {}),
+    ...(cylinderInspectedAt ? { cylinderInspectedAt } : {}),
     ...(cylinderTestResults ? { cylinderTestResults } : {}),
     inspectedBy: String(raw.inspectedBy || ''),
     inspectedAt: String(raw.inspectedAt || ''),

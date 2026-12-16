@@ -218,17 +218,23 @@ const isDateInRange = (dateKey: string, startDate: string, endDate: string): boo
 const extractLatestCylinderMeta = (
   item: TuItem,
 ): { inspector: string; inspectedAt: string } => {
-  let cylInspector = '';
-  let cylInspectedAt = '';
-  Object.values(item.cylinderTestResults || {}).forEach((res) => {
-    const ts = String(res.inspectedAt || '');
-    if (ts && (!cylInspectedAt || ts >= cylInspectedAt)) {
-      cylInspectedAt = ts;
-      if (res.inspectedBy) cylInspector = res.inspectedBy;
-    } else if (!cylInspector && res.inspectedBy) {
-      cylInspector = res.inspectedBy;
-    }
-  });
+  let cylInspector = String(item.cylinderInspectedBy || '').trim();
+  let cylInspectedAt = String(item.cylinderInspectedAt || '').trim();
+  if (!cylInspector || !cylInspectedAt) {
+    let latestEntryBy = '';
+    let latestEntryAt = '';
+    Object.values(item.cylinderTestResults || {}).forEach((res) => {
+      const ts = String(res.inspectedAt || '');
+      if (ts && (!latestEntryAt || ts >= latestEntryAt)) {
+        latestEntryAt = ts;
+        if (res.inspectedBy) latestEntryBy = res.inspectedBy;
+      } else if (!latestEntryBy && res.inspectedBy) {
+        latestEntryBy = res.inspectedBy;
+      }
+    });
+    if (!cylInspector) cylInspector = latestEntryBy;
+    if (!cylInspectedAt) cylInspectedAt = latestEntryAt;
+  }
   return {
     inspector: cylInspector || item.inspectedBy || '',
     inspectedAt: cylInspectedAt || item.inspectedAt || '',
@@ -307,11 +313,12 @@ export const buildDailyReport = (
     // 2. Independent Cylinder Test entry
     if (item.isCylinderTest) {
       const cylSummary = summarizeCylinderTests(item, qcCriteria);
-      if (cylSummary.tested > 0) {
+      const cylStatus = getCylinderOverallStatus(item, qcCriteria) || 'Pending';
+      const hasCylActivity = cylStatus !== 'Pending' || cylSummary.tested > 0;
+      if (hasCylActivity) {
         const cylMeta = extractLatestCylinderMeta(item);
         const cylDateKey = toLocalDateKey(cylMeta.inspectedAt);
         if (isDateInRange(cylDateKey, startDate, endDate)) {
-          const cylStatus = getCylinderOverallStatus(item, qcCriteria) || 'Pending';
           datePool.push({
             key: `${item.id}:cylinder`,
             item,

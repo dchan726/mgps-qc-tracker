@@ -48,6 +48,9 @@ describe('inspectionTime', () => {
       inspectedBy: '李小明',
       inspectedAt: '2026-12-10T03:00:00.000Z',
       isCylinderTest: true,
+      cylinderStatus: 'Completed',
+      cylinderInspectedBy: '陳大文',
+      cylinderInspectedAt: '2026-12-11T04:00:00.000Z',
       cylinderTestResults: {
         cyl_oxy_conc: {
           value: '99.8',
@@ -72,7 +75,7 @@ describe('inspectionTime', () => {
     expect(canEditFormalInspectionTime(ownItem, 'guest', '', false)).toBe(false);
 
     // Cylinder editability & meta
-    const metaForChan = getCylinderInspectionMeta(otherItem.cylinderTestResults, '陳大文');
+    const metaForChan = getCylinderInspectionMeta(otherItem, '陳大文');
     expect(metaForChan.hasOwnEntries).toBe(true);
     expect(metaForChan.ownInspectedAt).toBe('2026-12-11T04:00:00.000Z');
     expect(canEditCylinderInspectionTime(otherItem, 'qc', '陳大文', false)).toBe(true);
@@ -81,21 +84,24 @@ describe('inspectionTime', () => {
     expect(canEditCylinderInspectionTime(otherItem, 'admin', 'Admin', false)).toBe(true);
   });
 
-  it('computes batch time update plan: QC only updates own formal & own cylinder entries and skips others', () => {
+  it('splits batch time updates cleanly into formal mode and cylinder mode', () => {
     const nextIso = '2026-12-15T10:00:00.000Z';
     const items: TuItem[] = [
-      // 1. Own formal only
+      // 1. Own formal only (not Cylinder)
       makeItem({
         id: 'own-formal',
         inspectedBy: '陳大文',
         inspectedAt: '2026-12-10T01:00:00.000Z',
       }),
-      // 2. Other formal, but own cylinder entry + other cylinder entry
+      // 2. Other formal, own cylinder header + mixed cylinder entries
       makeItem({
         id: 'mixed-cyl',
         inspectedBy: '李小明',
         inspectedAt: '2026-12-10T01:00:00.000Z',
         isCylinderTest: true,
+        cylinderStatus: 'Completed',
+        cylinderInspectedBy: '陳大文',
+        cylinderInspectedAt: '2026-12-10T02:00:00.000Z',
         cylinderTestResults: {
           cyl_oxy_conc: {
             value: '99.8',
@@ -109,42 +115,65 @@ describe('inspectionTime', () => {
           },
         },
       }),
-      // 3. Completely other inspector
+      // 3. Cylinder item completed via batch (no cylinderTestResults entries, only cylinderInspectedBy)
       makeItem({
-        id: 'other-only',
+        id: 'batch-cyl-only',
+        inspectedBy: '陳大文',
+        inspectedAt: '2026-12-10T01:00:00.000Z',
+        isCylinderTest: true,
+        cylinderStatus: 'Completed',
+        cylinderInspectedBy: '陳大文',
+        cylinderInspectedAt: '2026-12-10T01:00:00.000Z',
+      }),
+      // 4. Other inspector's cylinder item
+      makeItem({
+        id: 'other-cyl',
         inspectedBy: '李小明',
         inspectedAt: '2026-12-10T01:00:00.000Z',
-      }),
-      // 4. Unassigned (empty inspectedBy) -> QC standalone time edit should skip
-      makeItem({
-        id: 'unassigned',
-        inspectedBy: '',
-        inspectedAt: '',
+        isCylinderTest: true,
+        cylinderStatus: 'Completed',
+        cylinderInspectedBy: '李小明',
+        cylinderInspectedAt: '2026-12-10T01:00:00.000Z',
       }),
     ];
 
     const allIds = items.map((i) => i.id);
-    const qcPlan = computeBatchTimeUpdate(items, allIds, nextIso, 'qc', '陳大文');
-    expect(qcPlan.updatedIds).toEqual(['own-formal', 'mixed-cyl']);
-    expect(qcPlan.skippedIds).toEqual(['other-only', 'unassigned']);
 
-    const formalPatch = qcPlan.updates.find((u) => u.id === 'own-formal')?.patch;
-    expect(formalPatch).toEqual({ inspectedAt: nextIso });
+    // QC formal mode: only updates inspectedAt on own formal items
+    const qcFormal = computeBatchTimeUpdate(items, allIds, nextIso, 'formal', 'qc', '陳大文');
+    expect(qcFormal.updatedIds).toEqual(['own-formal', 'batch-cyl-only']);
+    expect(qcFormal.skippedIds).toEqual(['mixed-cyl', 'other-cyl']);
+    expect(qcFormal.updates.find((u) => u.id === 'batch-cyl-only')?.patch).toEqual({
+      inspectedAt: nextIso,
+    });
 
-    const mixedPatch = qcPlan.updates.find((u) => u.id === 'mixed-cyl')?.patch;
+    // QC cylinder mode: only updates cylinderInspectedAt (+ own cylinder entries) on own Cylinder items
+    const qcCyl = computeBatchTimeUpdate(items, allIds, nextIso, 'cylinder', 'qc', '陳大文');
+    expect(qcCyl.updatedIds).toEqual(['mixed-cyl', 'batch-cyl-only']);
+    expect(qcCyl.skippedIds).toEqual(['own-formal', 'other-cyl']);
+    const mixedPatch = qcCyl.updates.find((u) => u.id === 'mixed-cyl')?.patch;
     expect(mixedPatch?.inspectedAt).toBeUndefined();
+    expect(mixedPatch?.cylinderInspectedAt).toBe(nextIso);
     expect(mixedPatch?.cylinderTestResults?.cyl_oxy_conc.inspectedAt).toBe(nextIso);
     expect(mixedPatch?.cylinderTestResults?.cyl_oxy_particulate.inspectedAt).toBe(
       '2026-12-10T03:00:00.000Z',
     );
+    expect(qcCyl.updates.find((u) => u.id === 'batch-cyl-only')?.patch).toEqual({
+      cylinderInspectedAt: nextIso,
+    });
 
-    // Admin updates all selected items (formal + all cylinder entries when isCylinderTest is true)
-    const adminPlan = computeBatchTimeUpdate(items, allIds, nextIso, 'admin', 'Admin');
-    expect(adminPlan.updatedIds).toEqual(allIds);
-    expect(adminPlan.skippedIds).toEqual([]);
-    const adminMixed = adminPlan.updates.find((u) => u.id === 'mixed-cyl')?.patch;
-    expect(adminMixed?.inspectedAt).toBe(nextIso);
-    expect(adminMixed?.cylinderTestResults?.cyl_oxy_conc.inspectedAt).toBe(nextIso);
+    // Admin formal mode: updates all items' formal inspectedAt only
+    const adminFormal = computeBatchTimeUpdate(items, allIds, nextIso, 'formal', 'admin', 'Admin');
+    expect(adminFormal.updatedIds).toEqual(allIds);
+    expect(adminFormal.updates.every((u) => u.patch.cylinderInspectedAt === undefined)).toBe(true);
+
+    // Admin cylinder mode: updates all Cylinder items (skips non-Cylinder)
+    const adminCyl = computeBatchTimeUpdate(items, allIds, nextIso, 'cylinder', 'admin', 'Admin');
+    expect(adminCyl.updatedIds).toEqual(['mixed-cyl', 'batch-cyl-only', 'other-cyl']);
+    expect(adminCyl.skippedIds).toEqual(['own-formal']);
+    const adminMixed = adminCyl.updates.find((u) => u.id === 'mixed-cyl')?.patch;
+    expect(adminMixed?.inspectedAt).toBeUndefined();
+    expect(adminMixed?.cylinderInspectedAt).toBe(nextIso);
     expect(adminMixed?.cylinderTestResults?.cyl_oxy_particulate.inspectedAt).toBe(nextIso);
   });
 });

@@ -8,6 +8,7 @@ import {
   formatTestResultsSummary,
   getApplicableCriteria,
   getCylinderCriteria,
+  getCylinderOverallStatus,
   getSuggestedOverallStatus,
   sanitizeQcCriteria,
   summarizeCylinderTests,
@@ -233,10 +234,16 @@ describe('qcCriteria (HTM 02-01 2006 QC(MGPS))', () => {
       },
       DEFAULT_HTM0201_CRITERIA,
     );
-    expect(passedCyl).toEqual({ total: 2, tested: 2, passed: 2, failed: 0 });
+    expect(passedCyl).toEqual({
+      total: 2,
+      tested: 2,
+      passed: 2,
+      failed: 0,
+      suggestedStatus: 'Completed',
+    });
     expect(getSuggestedOverallStatus(emptyMain, passedCyl)).toBeNull();
 
-    // Cylinder Test failure suggests Defect immediately
+    // Cylinder Test failure suggests Defect for Cylinder independently, without overriding formal status
     const failedCyl = summarizeCylinderTests(
       {
         gasType: 'OXY',
@@ -249,7 +256,30 @@ describe('qcCriteria (HTM 02-01 2006 QC(MGPS))', () => {
       DEFAULT_HTM0201_CRITERIA,
     );
     expect(failedCyl.failed).toBe(1);
-    expect(getSuggestedOverallStatus(emptyMain, failedCyl)).toBe('Defect');
+    expect(failedCyl.suggestedStatus).toBe('Defect');
+    expect(getSuggestedOverallStatus(emptyMain, failedCyl)).toBeNull();
+
+    // Explicit cylinderStatus takes precedence even without detailed numeric entries
+    expect(
+      getCylinderOverallStatus(
+        { gasType: 'OXY', isCylinderTest: true, cylinderStatus: 'Completed' },
+        DEFAULT_HTM0201_CRITERIA,
+      ),
+    ).toBe('Completed');
+    // Legacy items without cylinderStatus fall back to inferring from cylinderTestResults
+    expect(
+      getCylinderOverallStatus(
+        {
+          gasType: 'OXY',
+          isCylinderTest: true,
+          cylinderTestResults: {
+            cyl_oxy_conc: { value: '99.8' },
+            cyl_oxy_particulate: { value: 'pass' },
+          },
+        },
+        DEFAULT_HTM0201_CRITERIA,
+      ),
+    ).toBe('Completed');
 
     // CSV summary for Cylinder Test
     expect(

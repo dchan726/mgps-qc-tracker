@@ -29,6 +29,7 @@ import {
   formatCriterionLimit,
   formatCylinderResultsSummary,
   formatTestResultsSummary,
+  getCylinderOverallStatus,
 } from './qcCriteria';
 import { formatDateWithWeekday } from './rosterScheduler';
 import { evaluateItemSchedule } from './schedule';
@@ -54,6 +55,7 @@ export const exportItemsToCsv = (
     'Gas Type',
     'Full Test',
     'Cylinder Test',
+    'Cylinder Status',
     'SoA Item Code',
     'Facility Description',
     'Terminal Unit (TU) / NIST No.',
@@ -74,6 +76,7 @@ export const exportItemsToCsv = (
   const rows = data.map((d) => {
     const sched = evaluateItemSchedule(d);
     const testSummary = formatTestResultsSummary(d, qcCriteria);
+    const cylStatus = getCylinderOverallStatus(d, qcCriteria);
     const cylSummary = formatCylinderResultsSummary(d, qcCriteria);
     return [
       `"${d.floor || ''}"`,
@@ -81,6 +84,7 @@ export const exportItemsToCsv = (
       `"${d.gasType || ''}"`,
       `"${d.isFullTest ? '是' : '否'}"`,
       `"${d.isCylinderTest ? '是' : '否'}"`,
+      `"${cylStatus ? getStatusConfig(cylStatus).label : ''}"`,
       `"${d.soaItem || ''}"`,
       `"${d.facility || ''}"`,
       `"${d.tuNo || ''}"`,

@@ -529,6 +529,13 @@ export const firebaseOps = {
         isFullTest: Boolean(item.isFullTest),
         testResults: item.testResults || {},
         isCylinderTest: Boolean(item.isCylinderTest),
+        ...(item.cylinderStatus ? { cylinderStatus: item.cylinderStatus } : {}),
+        ...(item.cylinderInspectedBy !== undefined
+          ? { cylinderInspectedBy: item.cylinderInspectedBy }
+          : {}),
+        ...(item.cylinderInspectedAt !== undefined
+          ? { cylinderInspectedAt: item.cylinderInspectedAt }
+          : {}),
         cylinderTestResults: item.cylinderTestResults || {},
       },
       { merge: true },

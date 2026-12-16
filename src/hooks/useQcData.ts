@@ -37,6 +37,7 @@ import type {
 import { sanitizeReportColumns } from '../utils/dailyReport';
 import { sanitizeHandoverMessage, sortHandoverMessages } from '../utils/handover';
 import {
+  type BatchTimeTargetMode,
   canEditCylinderInspectionTime,
   canEditFormalInspectionTime,
   computeBatchTimeUpdate,
@@ -50,6 +51,7 @@ import {
   cloneQcCriteria,
   formatCylinderResultsSummary,
   formatTestResultsSummary,
+  getCylinderOverallStatus,
   sanitizeQcCriteria,
   sanitizeTestResultsMap,
 } from '../utils/qcCriteria';
@@ -686,23 +688,36 @@ export const useQcData = (role: UserRole | null) => {
   ) => {
     const nowIso = new Date().toISOString();
     const stamp = buildInspectionStamp(actorName, customInspectedAt || nowIso);
+    const targetSet = new Set(targetIds);
+    const updates: Array<{ id: string; patch: Partial<TuItem> }> = [];
+
+    for (const item of dataRef.current) {
+      if (!targetSet.has(item.id)) continue;
+      const patch: Partial<TuItem> = {
+        status: newStatus,
+        inspectedBy: stamp.inspectedBy,
+        inspectedAt: stamp.inspectedAt,
+      };
+      if (newStatus === 'Completed' && item.isCylinderTest) {
+        patch.cylinderStatus = 'Completed';
+        patch.cylinderInspectedBy = stamp.inspectedBy;
+        patch.cylinderInspectedAt = stamp.inspectedAt;
+      }
+      updates.push({ id: item.id, patch });
+    }
+
+    const patchById = new Map(updates.map((u) => [u.id, u.patch]));
     setData((prev) =>
       prev.map((item) => {
-        if (!targetIds.includes(item.id)) return item;
-        return (
-          sanitizeItem({
-            ...item,
-            status: newStatus,
-            inspectedBy: stamp.inspectedBy,
-            inspectedAt: stamp.inspectedAt,
-            updatedAt: nowIso,
-          }) || item
-        );
+        const patch = patchById.get(item.id);
+        if (!patch) return item;
+        return sanitizeItem({ ...item, ...patch, updatedAt: nowIso }) || item;
       }),
     );
-    if (isFirebaseConfigured) {
+
+    if (isFirebaseConfigured && updates.length > 0) {
       try {
-        await firebaseOps.updateBatchStatus(targetIds, newStatus, stamp);
+        await firebaseOps.updateBatchItemPatches(updates);
       } catch (err) {
         console.error('Cloud batch update failed:', err);
       }
@@ -710,17 +725,88 @@ export const useQcData = (role: UserRole | null) => {
     const timeSuffix = customInspectedAt
       ? `（檢測時間：${new Date(customInspectedAt).toLocaleString('zh-HK')}）`
       : '';
+    const cylCount =
+      newStatus === 'Completed'
+        ? updates.filter((u) => u.patch.cylinderStatus === 'Completed').length
+        : 0;
+    const cylSuffix = cylCount > 0 ? `（含 ${cylCount} 點 Cylinder 合格）` : '';
     await recordChangeLog({
       actor: stamp.inspectedBy || 'Admin',
       actorRole,
       action: 'batch_status',
       target: `批量 (${targetIds.length} 個點位)`,
-      summary: `批量更新狀態為「${getStatusConfig(newStatus).label}」${timeSuffix}`,
+      summary: `批量更新狀態為「${getStatusConfig(newStatus).label}」${cylSuffix}${timeSuffix}`,
     });
+  };
+
+  const batchUpdateCylinderStatus = async (
+    targetIds: string[],
+    newStatus: QcStatus,
+    actorName: string,
+    actorRole: UserRole,
+    customInspectedAt?: string,
+  ): Promise<{ updatedCount: number; skippedCount: number }> => {
+    if (!targetIds.length) return { updatedCount: 0, skippedCount: 0 };
+    const nowIso = new Date().toISOString();
+    const stamp = buildInspectionStamp(actorName, customInspectedAt || nowIso);
+    const targetSet = new Set(targetIds);
+    const updates: Array<{ id: string; patch: Partial<TuItem> }> = [];
+    let skippedCount = 0;
+
+    for (const item of dataRef.current) {
+      if (!targetSet.has(item.id)) continue;
+      if (!item.isCylinderTest) {
+        skippedCount += 1;
+        continue;
+      }
+      updates.push({
+        id: item.id,
+        patch: {
+          cylinderStatus: newStatus,
+          cylinderInspectedBy: stamp.inspectedBy,
+          cylinderInspectedAt: stamp.inspectedAt,
+        },
+      });
+    }
+
+    if (updates.length === 0) {
+      return { updatedCount: 0, skippedCount };
+    }
+
+    const patchById = new Map(updates.map((u) => [u.id, u.patch]));
+    setData((prev) =>
+      prev.map((item) => {
+        const patch = patchById.get(item.id);
+        if (!patch) return item;
+        return sanitizeItem({ ...item, ...patch, updatedAt: nowIso }) || item;
+      }),
+    );
+
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseOps.updateBatchItemPatches(updates);
+      } catch (err) {
+        console.error('Cloud batch cylinder status update failed:', err);
+      }
+    }
+
+    const timeSuffix = customInspectedAt
+      ? `（檢測時間：${new Date(customInspectedAt).toLocaleString('zh-HK')}）`
+      : '';
+    await recordChangeLog({
+      actor: stamp.inspectedBy || 'Admin',
+      actorRole,
+      action: 'batch_status',
+      target: `批量 (${updates.length} 個點位)`,
+      summary: `批量更新 Cylinder 狀態為「${getStatusConfig(newStatus).label}」${timeSuffix}`,
+    });
+
+    return { updatedCount: updates.length, skippedCount };
   };
 
   const batchUpdateInspectionTime = async (
     targetIds: string[],
+    targetMode: BatchTimeTargetMode,
     customInspectedAt: string,
     actorName: string,
     actorRole: UserRole,
@@ -732,6 +818,7 @@ export const useQcData = (role: UserRole | null) => {
       dataRef.current,
       targetIds,
       customInspectedAt,
+      targetMode,
       actorRole,
       actorName,
     );
@@ -757,12 +844,13 @@ export const useQcData = (role: UserRole | null) => {
       }
     }
 
+    const modeLabel = targetMode === 'cylinder' ? '檢測日期時間(Cylinder)' : '檢測日期時間(正式)';
     await recordChangeLog({
       actor: String(actorName || '').trim() || 'Admin',
       actorRole,
       action: 'batch_audit',
       target: `批量 (${plan.updatedIds.length} 個點位)`,
-      summary: `檢測日期時間 → ${new Date(customInspectedAt).toLocaleString('zh-HK')}`,
+      summary: `${modeLabel} → ${new Date(customInspectedAt).toLocaleString('zh-HK')}`,
     });
 
     return {
@@ -805,6 +893,7 @@ export const useQcData = (role: UserRole | null) => {
       isFullTest: boolean;
       cylinderTestResults: QcTestResultsMap;
       isCylinderTest: boolean;
+      cylinderStatus?: QcStatus;
       status: QcStatus;
       remark: string;
       formalInspectedAt?: string;
@@ -867,10 +956,22 @@ export const useQcData = (role: UserRole | null) => {
             prevEntry.operator !== entry.operator
           );
         })
-      : false;
+      : Object.keys(prevCylEntries).length > 0;
+
+    const prevResolvedCylStatus: QcStatus = existing
+      ? getCylinderOverallStatus(existing, qcCriteria) || 'Pending'
+      : 'Pending';
+    const nextCylStatusValue: QcStatus | undefined = payload.isCylinderTest
+      ? payload.cylinderStatus || prevResolvedCylStatus
+      : existing?.cylinderStatus;
+    const cylinderStatusChanged =
+      payload.isCylinderTest &&
+      (prevResolvedCylStatus !== nextCylStatusValue ||
+        (!existing?.cylinderStatus && Boolean(payload.cylinderStatus)));
+    const cylinderContentChanged = hasAnyCylinderEntryChange || cylinderStatusChanged;
 
     const canUpdateCylTime = existing
-      ? canEditCylinderInspectionTime(existing, actorRole, actorName, hasAnyCylinderEntryChange)
+      ? canEditCylinderInspectionTime(existing, actorRole, actorName, cylinderContentChanged)
       : true;
 
     const cylTimeExplicitlyUpdated = Boolean(
@@ -883,6 +984,25 @@ export const useQcData = (role: UserRole | null) => {
       canUpdateCylTime && payload.cylinderInspectedAt
         ? payload.cylinderInspectedAt
         : stamp.inspectedAt;
+
+    let nextCylinderInspectedBy = existing?.cylinderInspectedBy || '';
+    let nextCylinderInspectedAt = existing?.cylinderInspectedAt || '';
+
+    if (payload.isCylinderTest) {
+      if (cylinderContentChanged) {
+        nextCylinderInspectedBy = stamp.inspectedBy;
+        if (cylTimeExplicitlyUpdated) {
+          nextCylinderInspectedAt = payload.cylinderInspectedAt ?? '';
+        } else if (canUpdateCylTime && payload.cylinderInspectedAt) {
+          nextCylinderInspectedAt = payload.cylinderInspectedAt;
+        } else {
+          nextCylinderInspectedAt = stamp.inspectedAt;
+        }
+      } else if (cylTimeExplicitlyUpdated) {
+        nextCylinderInspectedBy = existing?.cylinderInspectedBy || stamp.inspectedBy;
+        nextCylinderInspectedAt = payload.cylinderInspectedAt ?? '';
+      }
+    }
 
     const cleanedCylinderResults = rawCleanedCylinder
       ? Object.fromEntries(
@@ -910,7 +1030,10 @@ export const useQcData = (role: UserRole | null) => {
             if (cylTimeExplicitlyUpdated) {
               if (actorRole === 'admin') {
                 entryAt = payload.cylinderInspectedAt ?? '';
-              } else if (isOwnInspector(prevEntry?.inspectedBy, actorName) && payload.cylinderInspectedAt) {
+              } else if (
+                isOwnInspector(prevEntry?.inspectedBy, actorName) &&
+                payload.cylinderInspectedAt
+              ) {
                 entryAt = payload.cylinderInspectedAt;
               }
             }
@@ -927,20 +1050,31 @@ export const useQcData = (role: UserRole | null) => {
         )
       : undefined;
 
+    const cloudPatch: Partial<TuItem> = {
+      status: payload.status,
+      remark: payload.remark,
+      isFullTest: payload.isFullTest,
+      testResults: cleanedResults || {},
+      isCylinderTest: payload.isCylinderTest,
+      cylinderTestResults: cleanedCylinderResults || {},
+      inspectedBy: nextInspectedBy,
+      inspectedAt: nextInspectedAt,
+    };
+    if (payload.isCylinderTest && nextCylStatusValue) {
+      cloudPatch.cylinderStatus = nextCylStatusValue;
+      cloudPatch.cylinderInspectedBy = nextCylinderInspectedBy;
+      cloudPatch.cylinderInspectedAt = nextCylinderInspectedAt;
+    }
+
     setData((prev) =>
       prev.map((item) => {
         if (item.id !== id) return item;
         return (
           sanitizeItem({
             ...item,
-            status: payload.status,
-            remark: payload.remark,
-            isFullTest: payload.isFullTest,
+            ...cloudPatch,
             testResults: cleanedResults,
-            isCylinderTest: payload.isCylinderTest,
             cylinderTestResults: cleanedCylinderResults,
-            inspectedBy: nextInspectedBy,
-            inspectedAt: nextInspectedAt,
             updatedAt: nowIso,
           }) || item
         );
@@ -949,16 +1083,7 @@ export const useQcData = (role: UserRole | null) => {
 
     if (isFirebaseConfigured) {
       try {
-        await firebaseOps.updateItem(id, {
-          status: payload.status,
-          remark: payload.remark,
-          isFullTest: payload.isFullTest,
-          testResults: cleanedResults || {},
-          isCylinderTest: payload.isCylinderTest,
-          cylinderTestResults: cleanedCylinderResults || {},
-          inspectedBy: nextInspectedBy,
-          inspectedAt: nextInspectedAt,
-        });
+        await firebaseOps.updateItem(id, cloudPatch);
       } catch (err) {
         console.error('Cloud test result update failed:', err);
       }
@@ -975,6 +1100,11 @@ export const useQcData = (role: UserRole | null) => {
       if (existing.status !== payload.status) {
         parts.push(
           `狀態：${getStatusConfig(existing.status).label} → ${getStatusConfig(payload.status).label}`,
+        );
+      }
+      if (payload.isCylinderTest && nextCylStatusValue && prevResolvedCylStatus !== nextCylStatusValue) {
+        parts.push(
+          `Cylinder 狀態：${getStatusConfig(prevResolvedCylStatus).label} → ${getStatusConfig(nextCylStatusValue).label}`,
         );
       }
       if (formalTimeExplicitlyUpdated && existing.inspectedAt !== nextInspectedAt) {
@@ -1443,6 +1573,7 @@ export const useQcData = (role: UserRole | null) => {
     appendQuickRemarkToItem,
     updateTestResults,
     batchUpdateStatus,
+    batchUpdateCylinderStatus,
     batchUpdateInspectionTime,
     batchUpdateFullTest,
     batchUpdateCylinderTest,

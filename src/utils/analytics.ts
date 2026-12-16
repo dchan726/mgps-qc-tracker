@@ -35,11 +35,15 @@ export const getItemInspectors = (item: TuItem): string[] => {
   const names = new Set<string>();
   const main = String(item.inspectedBy || '').trim();
   if (main) names.add(main);
-  if (item.isCylinderTest && item.cylinderTestResults) {
-    Object.values(item.cylinderTestResults).forEach((res) => {
-      const cyl = String(res?.inspectedBy || '').trim();
-      if (cyl) names.add(cyl);
-    });
+  if (item.isCylinderTest) {
+    const cylHeader = String(item.cylinderInspectedBy || '').trim();
+    if (cylHeader) names.add(cylHeader);
+    if (item.cylinderTestResults) {
+      Object.values(item.cylinderTestResults).forEach((res) => {
+        const cyl = String(res?.inspectedBy || '').trim();
+        if (cyl) names.add(cyl);
+      });
+    }
   }
   return Array.from(names);
 };
@@ -603,14 +607,20 @@ export const computeQcPerformanceStats = (
     if (item.isCylinderTest) {
       const cylStatus = getCylinderOverallStatus(item, qcCriteria);
       if (cylStatus === 'Completed' || cylStatus === 'Defect') {
-        let cylInspector = '';
-        let cylInspectedAt = '';
-        Object.values(item.cylinderTestResults || {}).forEach((res) => {
-          if (res.inspectedBy && (!cylInspectedAt || (res.inspectedAt || '') >= cylInspectedAt)) {
-            cylInspector = res.inspectedBy;
-            cylInspectedAt = res.inspectedAt || '';
-          }
-        });
+        let cylInspector = String(item.cylinderInspectedBy || '').trim();
+        let cylInspectedAt = String(item.cylinderInspectedAt || '').trim();
+        if (!cylInspector || !cylInspectedAt) {
+          let latestEntryBy = '';
+          let latestEntryAt = '';
+          Object.values(item.cylinderTestResults || {}).forEach((res) => {
+            if (res.inspectedBy && (!latestEntryAt || (res.inspectedAt || '') >= latestEntryAt)) {
+              latestEntryBy = res.inspectedBy;
+              latestEntryAt = res.inspectedAt || '';
+            }
+          });
+          if (!cylInspector) cylInspector = latestEntryBy;
+          if (!cylInspectedAt) cylInspectedAt = latestEntryAt;
+        }
         recordSlot(
           cylInspector || item.inspectedBy,
           cylInspectedAt || item.inspectedAt,

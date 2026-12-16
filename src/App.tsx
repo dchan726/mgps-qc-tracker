@@ -80,6 +80,7 @@ import {
   parseBackupJsonText,
 } from './utils/exporters';
 import { appendHandoverDraft, formatTuHandoverSnippet } from './utils/handover';
+import type { BatchTimeTargetMode } from './utils/inspectionTime';
 import {
   cleanSupplyZone,
   extractFloor,
@@ -135,6 +136,7 @@ export function App() {
     appendQuickRemarkToItem,
     updateTestResults,
     batchUpdateStatus,
+    batchUpdateCylinderStatus,
     batchUpdateInspectionTime,
     batchUpdateFullTest,
     batchUpdateCylinderTest,
@@ -459,31 +461,70 @@ export function App() {
     setSelectedIds([]);
   };
 
-  const handleBatchInspectionTime = async (customInspectedAt: string) => {
+  const handleBatchCylinderStatus = async (newStatus: QcStatus, customInspectedAt?: string) => {
+    if (!role || !permissions?.canInspect || selectedIds.length === 0) return;
+    if (permissions.canManageData) {
+      createSnapshot(`批量更新 Cylinder 狀態前 (${selectedIds.length}點)`, data, true);
+    }
+    const targetIds = [...selectedIds];
+    const { updatedCount, skippedCount } = await batchUpdateCylinderStatus(
+      targetIds,
+      newStatus,
+      actorName,
+      role,
+      customInspectedAt,
+    );
+    if (updatedCount === 0) {
+      showToast('勾選點位皆未啟用 Cylinder Test', 'error');
+      return;
+    }
+    const label = getStatusConfig(newStatus).label;
+    if (skippedCount > 0) {
+      showToast(
+        `已更新 ${updatedCount} 個點位 Cylinder 狀態為「${label}」（略過 ${skippedCount} 點非 Cylinder）`,
+        'success',
+      );
+    } else {
+      showToast(`已批量更新 ${updatedCount} 個點位 Cylinder 狀態為「${label}」`, 'success');
+    }
+    setSelectedIds([]);
+  };
+
+  const handleBatchInspectionTime = async (
+    targetMode: BatchTimeTargetMode,
+    customInspectedAt: string,
+  ) => {
     if (!role || !permissions?.canInspect || selectedIds.length === 0 || !customInspectedAt) {
       return;
     }
+    const modeLabel = targetMode === 'cylinder' ? '檢測日期時間(Cylinder)' : '檢測日期時間(正式)';
     if (permissions.canManageData) {
-      createSnapshot(`批量修改檢測時間前 (${selectedIds.length}點)`, data, true);
+      createSnapshot(`批量修改${modeLabel}前 (${selectedIds.length}點)`, data, true);
     }
     const targetIds = [...selectedIds];
     const { updatedCount, skippedCount } = await batchUpdateInspectionTime(
       targetIds,
+      targetMode,
       customInspectedAt,
       actorName,
       role,
     );
     if (updatedCount === 0) {
-      showToast('勾選點位皆非本人檢驗紀錄，未更新檢測時間', 'error');
+      showToast(
+        targetMode === 'cylinder'
+          ? '勾選點位無可修改之 Cylinder 紀錄'
+          : '勾選點位皆非本人檢驗紀錄，未更新檢測時間',
+        'error',
+      );
       return;
     }
     if (skippedCount > 0) {
       showToast(
-        `已更新 ${updatedCount} 個點位檢測時間（略過 ${skippedCount} 點非本人紀錄）`,
+        `已更新 ${updatedCount} 個點位${modeLabel}（略過 ${skippedCount} 點）`,
         'success',
       );
     } else {
-      showToast(`已更新 ${updatedCount} 個點位檢測時間`, 'success');
+      showToast(`已更新 ${updatedCount} 個點位${modeLabel}`, 'success');
     }
     setSelectedIds([]);
   };
@@ -521,6 +562,7 @@ export function App() {
       isFullTest: boolean;
       cylinderTestResults: QcTestResultsMap;
       isCylinderTest: boolean;
+      cylinderStatus?: QcStatus;
       status: QcStatus;
       remark: string;
       formalInspectedAt?: string;
@@ -1198,7 +1240,8 @@ export function App() {
             onSelectAllInGroup={handleSelectAllInGroup}
             onToggleItemSelect={handleToggleItemSelect}
             onBatchStatus={(s, dt) => void handleBatchStatus(s, dt)}
-            onBatchInspectionTime={(dt) => void handleBatchInspectionTime(dt)}
+            onBatchCylinderStatus={(s, dt) => void handleBatchCylinderStatus(s, dt)}
+            onBatchInspectionTime={(mode, dt) => void handleBatchInspectionTime(mode, dt)}
             onBatchFullTest={(flag) => void handleBatchFullTest(flag)}
             onBatchCylinderTest={(flag) => void handleBatchCylinderTest(flag)}
             onOpenBatchAudit={() => setShowBatchAuditModal(true)}

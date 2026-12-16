@@ -17,6 +17,7 @@ import {
 import type { QcStatus, QcTestCriteriaByGas, TuItem } from '../../types/qc';
 import { cleanSupplyZone, normalizeTestPointKey } from '../../utils/normalizers';
 import {
+  getCylinderOverallStatus,
   getItemTestCounts,
   summarizeCylinderTests,
   summarizeItemTests,
@@ -186,6 +187,9 @@ export function GroupTable({
                 const inspectedTime = formatInspectionTime(item.inspectedAt);
                 const testSummary = canInspect ? summarizeItemTests(item, qcCriteria) : null;
                 const cylSummary = canInspect ? summarizeCylinderTests(item, qcCriteria) : null;
+                const cylStatus = item.isCylinderTest
+                  ? getCylinderOverallStatus(item, qcCriteria)
+                  : null;
 
                 return (
                   <tr
@@ -223,10 +227,45 @@ export function GroupTable({
                             Full Test
                           </span>
                         )}
-                        {item.isCylinderTest && (
-                          <span className="font-sans text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-bold">
-                            Cylinder
-                          </span>
+                        {item.isCylinderTest && cylStatus && (
+                          canInspect ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenTestModal(item)}
+                              className={`font-sans text-[10px] px-1.5 py-0.5 rounded-full border font-bold transition ${
+                                cylStatus === 'Completed'
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200/70'
+                                  : cylStatus === 'Defect'
+                                    ? 'bg-rose-100 text-rose-800 border-rose-300 hover:bg-rose-200/70'
+                                    : 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200/70'
+                              }`}
+                            >
+                              {cylStatus === 'Completed'
+                                ? 'Cylinder 合格'
+                                : cylStatus === 'Defect'
+                                  ? 'Cylinder 缺失'
+                                  : 'Cylinder 未開始'}
+                              {cylSummary && cylSummary.tested > 0
+                                ? ` ${cylSummary.passed}/${cylSummary.total}`
+                                : ''}
+                            </button>
+                          ) : (
+                            <span
+                              className={`font-sans text-[10px] px-1.5 py-0.5 rounded-full border font-bold ${
+                                cylStatus === 'Completed'
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                  : cylStatus === 'Defect'
+                                    ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                    : 'bg-amber-100 text-amber-800 border-amber-300'
+                              }`}
+                            >
+                              {cylStatus === 'Completed'
+                                ? 'Cylinder 合格'
+                                : cylStatus === 'Defect'
+                                  ? 'Cylinder 缺失'
+                                  : 'Cylinder 未開始'}
+                            </span>
+                          )
                         )}
                         {String(item.tuNo || '').toUpperCase().includes('/NIST/') && (
                           <span className="font-sans text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 font-semibold">
@@ -259,25 +298,6 @@ export function GroupTable({
                               : testSummary.passed === testSummary.total && testSummary.total > 0
                                 ? `${testSummary.passed}/${testSummary.total} 合格`
                                 : `${testSummary.tested}/${testSummary.total} 已測`}
-                          </button>
-                        )}
-                        {cylSummary && cylSummary.tested > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenTestModal(item)}
-                            className={`font-sans text-[10px] px-1.5 py-0.5 rounded border font-semibold transition ${
-                              cylSummary.failed > 0
-                                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                                : cylSummary.passed === cylSummary.total && cylSummary.total > 0
-                                  ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
-                                  : 'bg-amber-50/70 text-amber-700 border-amber-200 hover:bg-amber-100'
-                            }`}
-                          >
-                            {cylSummary.failed > 0
-                              ? `Cylinder ${cylSummary.failed} 項不合格`
-                              : cylSummary.passed === cylSummary.total && cylSummary.total > 0
-                                ? `Cylinder ${cylSummary.passed}/${cylSummary.total} 合格`
-                                : `Cylinder ${cylSummary.tested}/${cylSummary.total} 已測`}
                           </button>
                         )}
                       </div>

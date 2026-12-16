@@ -22,7 +22,11 @@ import {
   appendHandoverDraft,
   formatBatchTuHandoverSnippets,
 } from '../../utils/handover';
-import { fromLocalDatetimeInput, getNowLocalDatetimeInput } from '../../utils/inspectionTime';
+import {
+  type BatchTimeTargetMode,
+  fromLocalDatetimeInput,
+  getNowLocalDatetimeInput,
+} from '../../utils/inspectionTime';
 import {
   getVisibleTableGroupOptions,
   getVisibleTableSortOptions,
@@ -70,7 +74,8 @@ interface TableTabProps {
   onSelectAllInGroup: (items: TuItem[], checked: boolean) => void;
   onToggleItemSelect: (id: string, checked: boolean) => void;
   onBatchStatus: (status: QcStatus, customInspectedAt?: string) => void;
-  onBatchInspectionTime: (customInspectedAt: string) => void;
+  onBatchCylinderStatus: (status: QcStatus, customInspectedAt?: string) => void;
+  onBatchInspectionTime: (targetMode: BatchTimeTargetMode, customInspectedAt: string) => void;
   onBatchFullTest: (isFullTest: boolean) => void;
   onBatchCylinderTest: (isCylinderTest: boolean) => void;
   onOpenBatchAudit: () => void;
@@ -123,6 +128,7 @@ export function TableTab({
   onSelectAllInGroup,
   onToggleItemSelect,
   onBatchStatus,
+  onBatchCylinderStatus,
   onBatchInspectionTime,
   onBatchFullTest,
   onBatchCylinderTest,
@@ -375,6 +381,13 @@ export function TableTab({
                 </button>
                 <button
                   type="button"
+                  onClick={() => onBatchCylinderStatus('Completed', parsedBatchIso || undefined)}
+                  className="bg-teal-600 hover:bg-teal-500 px-3 py-1 rounded-lg font-medium transition"
+                >
+                  Cylinder 合格
+                </button>
+                <button
+                  type="button"
                   onClick={() => onBatchStatus('Defect', parsedBatchIso || undefined)}
                   className="bg-rose-600 hover:bg-rose-500 px-3 py-1 rounded-lg font-medium transition"
                 >
@@ -469,11 +482,21 @@ export function TableTab({
                 type="button"
                 disabled={!parsedBatchIso}
                 onClick={() => {
-                  if (parsedBatchIso) onBatchInspectionTime(parsedBatchIso);
+                  if (parsedBatchIso) onBatchInspectionTime('formal', parsedBatchIso);
                 }}
                 className="px-3 py-1 bg-teal-600 hover:bg-teal-500 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-lg font-semibold transition"
               >
-                套用檢測時間
+                檢測日期時間(正式)
+              </button>
+              <button
+                type="button"
+                disabled={!parsedBatchIso}
+                onClick={() => {
+                  if (parsedBatchIso) onBatchInspectionTime('cylinder', parsedBatchIso);
+                }}
+                className="px-3 py-1 bg-amber-600 hover:bg-amber-500 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-lg font-semibold transition"
+              >
+                檢測日期時間(Cylinder)
               </button>
             </div>
           </div>
