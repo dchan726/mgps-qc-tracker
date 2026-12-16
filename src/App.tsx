@@ -1,7 +1,6 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Header } from './components/Header';
-import { KpiGrid } from './components/KpiGrid';
 import type { MultiFilterBarProps } from './components/MultiFilterBar';
 import { Toast } from './components/Toast';
 import { InspectorPickerModal } from './components/auth/InspectorPickerModal';
@@ -1108,10 +1107,9 @@ export function App() {
           activeTab === 'table' || activeTab === 'report' ? 'max-w-[1600px]' : 'max-w-7xl'
         }`}
       >
-        {activeTab === 'dashboard' && <KpiGrid stats={stats} />}
-
         {activeTab === 'dashboard' && (
           <DashboardTab
+            stats={stats}
             dashboardGroupBy={effectiveDashboardGroupBy}
             onGroupByChange={setDashboardGroupBy}
             dashboardSort={effectiveDashboardSort}

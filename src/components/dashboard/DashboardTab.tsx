@@ -18,6 +18,7 @@ import type {
   GroupAnalysisItem,
   GroupDimension,
   GroupingAnalysisResult,
+  QcStats,
   SortDirection,
   ViewDisplayConfig,
 } from '../../types/qc';
@@ -25,9 +26,11 @@ import {
   getVisibleDashboardGroupOptions,
   getVisibleDashboardSortOptions,
 } from '../../utils/viewDisplay';
+import { KpiGrid } from '../KpiGrid';
 import { MultiFilterBar, type MultiFilterBarProps } from '../MultiFilterBar';
 
 interface DashboardTabProps {
+  stats: QcStats;
   dashboardGroupBy: GroupDimension;
   onGroupByChange: (dim: GroupDimension) => void;
   dashboardSort: DashboardSortBy;
@@ -42,6 +45,7 @@ interface DashboardTabProps {
 }
 
 export function DashboardTab({
+  stats,
   dashboardGroupBy,
   onGroupByChange,
   dashboardSort,
@@ -173,6 +177,9 @@ export function DashboardTab({
           </div>
         )}
       </div>
+
+      {/* KPI Summary Grid */}
+      <KpiGrid stats={stats} />
 
       {/* Analysis Group Cards List */}
       {groupingAnalysis.groups.length === 0 ? (
