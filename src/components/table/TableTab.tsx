@@ -1,6 +1,6 @@
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ClipboardPlus, Search, SearchX, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarClock, ClipboardPlus, Search, SearchX, X } from 'lucide-react';
 import {
   DEFAULT_GROUP_LIMIT,
   TABLE_GROUP_LABEL_MAP,
@@ -22,6 +22,7 @@ import {
   appendHandoverDraft,
   formatBatchTuHandoverSnippets,
 } from '../../utils/handover';
+import { fromLocalDatetimeInput, getNowLocalDatetimeInput } from '../../utils/inspectionTime';
 import {
   getVisibleTableGroupOptions,
   getVisibleTableSortOptions,
@@ -68,7 +69,8 @@ interface TableTabProps {
   onClearSelection: () => void;
   onSelectAllInGroup: (items: TuItem[], checked: boolean) => void;
   onToggleItemSelect: (id: string, checked: boolean) => void;
-  onBatchStatus: (status: QcStatus) => void;
+  onBatchStatus: (status: QcStatus, customInspectedAt?: string) => void;
+  onBatchInspectionTime: (customInspectedAt: string) => void;
   onBatchFullTest: (isFullTest: boolean) => void;
   onBatchCylinderTest: (isCylinderTest: boolean) => void;
   onOpenBatchAudit: () => void;
@@ -121,6 +123,7 @@ export function TableTab({
   onSelectAllInGroup,
   onToggleItemSelect,
   onBatchStatus,
+  onBatchInspectionTime,
   onBatchFullTest,
   onBatchCylinderTest,
   onOpenBatchAudit,
@@ -135,6 +138,7 @@ export function TableTab({
 }: TableTabProps) {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [groupLimits, setGroupLimits] = useState<Record<string, number>>({});
+  const [batchDateTime, setBatchDateTime] = useState('');
   const selectAllRef = useRef<HTMLInputElement | null>(null);
   const handoverBoardRef = useRef<HTMLDivElement | null>(null);
   const handoverTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -146,6 +150,14 @@ export function TableTab({
   useEffect(() => {
     setCollapsedGroups({});
   }, [defaultCollapsed, settingsVersion]);
+
+  useEffect(() => {
+    if (selectedIds.length === 0) {
+      setBatchDateTime('');
+    }
+  }, [selectedIds.length]);
+
+  const parsedBatchIso = fromLocalDatetimeInput(batchDateTime);
 
   const groupKeys = Object.keys(groupedData);
   const allFilteredItems = useMemo(() => Object.values(groupedData).flat(), [groupedData]);
@@ -339,82 +351,129 @@ export function TableTab({
 
         {/* Batch Actions Bar */}
         {canInspect && selectedIds.length > 0 && (
-          <div className="bg-sky-900 text-white p-3 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 animate-fadeIn">
-            <span className="text-xs font-semibold">
-              已勾選{' '}
-              <u className="no-underline text-sky-300 font-bold px-1">{selectedIds.length}</u>{' '}
-              個點位，進行批量操作:
-            </span>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <button
-                onClick={() => onBatchStatus('Pending')}
-                className="bg-slate-700 hover:bg-slate-600 px-3 py-1 rounded-lg font-medium transition"
-              >
-                設為「未開始」
-              </button>
-              <button
-                onClick={() => onBatchStatus('Completed')}
-                className="bg-emerald-600 hover:bg-emerald-500 px-3 py-1 rounded-lg font-medium transition"
-              >
-                設為「合格完成」
-              </button>
-              <button
-                onClick={() => onBatchStatus('Defect')}
-                className="bg-rose-600 hover:bg-rose-500 px-3 py-1 rounded-lg font-medium transition"
-              >
-                設為「有缺失」
-              </button>
-              <button
-                type="button"
-                onClick={() => onBatchFullTest(true)}
-                className="bg-violet-600 hover:bg-violet-500 px-3 py-1 rounded-lg font-medium transition"
-              >
-                設為 Full Test
-              </button>
-              <button
-                type="button"
-                onClick={() => onBatchFullTest(false)}
-                className="bg-violet-950/70 hover:bg-violet-900 text-violet-200 px-2.5 py-1 rounded-lg font-medium transition border border-violet-700"
-              >
-                取消 Full Test
-              </button>
-              <button
-                type="button"
-                onClick={() => onBatchCylinderTest(true)}
-                className="bg-amber-600 hover:bg-amber-500 px-3 py-1 rounded-lg font-medium transition"
-              >
-                設為 Cylinder
-              </button>
-              <button
-                type="button"
-                onClick={() => onBatchCylinderTest(false)}
-                className="bg-amber-950/70 hover:bg-amber-900 text-amber-200 px-2.5 py-1 rounded-lg font-medium transition border border-amber-700"
-              >
-                取消 Cylinder
-              </button>
-              {canUseHandoverBoard && (
+          <div className="bg-sky-900 text-white p-3 rounded-xl space-y-2.5 animate-fadeIn">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span className="text-xs font-semibold">
+                已勾選{' '}
+                <u className="no-underline text-sky-300 font-bold px-1">{selectedIds.length}</u>{' '}
+                個點位，進行批量操作:
+              </span>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
                 <button
                   type="button"
-                  onClick={handleCopyBatchToHandover}
-                  className="bg-sky-600 hover:bg-sky-500 px-3 py-1 rounded-lg font-medium transition flex items-center space-x-1"
+                  onClick={() => onBatchStatus('Pending', parsedBatchIso || undefined)}
+                  className="bg-slate-700 hover:bg-slate-600 px-3 py-1 rounded-lg font-medium transition"
                 >
-                  <ClipboardPlus className="w-3.5 h-3.5" />
-                  <span>帶入交接訊息版</span>
+                  設為「未開始」
                 </button>
-              )}
-              {canManageData && (
                 <button
-                  onClick={onOpenBatchAudit}
-                  className="bg-indigo-600 hover:bg-indigo-500 px-3 py-1 rounded-lg font-medium transition"
+                  type="button"
+                  onClick={() => onBatchStatus('Completed', parsedBatchIso || undefined)}
+                  className="bg-emerald-600 hover:bg-emerald-500 px-3 py-1 rounded-lg font-medium transition"
                 >
-                  修改檢驗 / 預計日期
+                  設為「合格完成」
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onBatchStatus('Defect', parsedBatchIso || undefined)}
+                  className="bg-rose-600 hover:bg-rose-500 px-3 py-1 rounded-lg font-medium transition"
+                >
+                  設為「有缺失」
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onBatchFullTest(true)}
+                  className="bg-violet-600 hover:bg-violet-500 px-3 py-1 rounded-lg font-medium transition"
+                >
+                  設為 Full Test
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onBatchFullTest(false)}
+                  className="bg-violet-950/70 hover:bg-violet-900 text-violet-200 px-2.5 py-1 rounded-lg font-medium transition border border-violet-700"
+                >
+                  取消 Full Test
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onBatchCylinderTest(true)}
+                  className="bg-amber-600 hover:bg-amber-500 px-3 py-1 rounded-lg font-medium transition"
+                >
+                  設為 Cylinder
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onBatchCylinderTest(false)}
+                  className="bg-amber-950/70 hover:bg-amber-900 text-amber-200 px-2.5 py-1 rounded-lg font-medium transition border border-amber-700"
+                >
+                  取消 Cylinder
+                </button>
+                {canUseHandoverBoard && (
+                  <button
+                    type="button"
+                    onClick={handleCopyBatchToHandover}
+                    className="bg-sky-600 hover:bg-sky-500 px-3 py-1 rounded-lg font-medium transition flex items-center space-x-1"
+                  >
+                    <ClipboardPlus className="w-3.5 h-3.5" />
+                    <span>帶入交接訊息版</span>
+                  </button>
+                )}
+                {canManageData && (
+                  <button
+                    type="button"
+                    onClick={onOpenBatchAudit}
+                    className="bg-indigo-600 hover:bg-indigo-500 px-3 py-1 rounded-lg font-medium transition"
+                  >
+                    修改檢驗 / 預計日期
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClearSelection}
+                  className="bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded-lg transition"
+                >
+                  取消選擇
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-sky-800/80 text-xs">
+              <span className="inline-flex items-center space-x-1.5 text-sky-200 font-medium">
+                <CalendarClock className="w-3.5 h-3.5" />
+                <span>檢測日期時間</span>
+              </span>
+              <input
+                type="datetime-local"
+                value={batchDateTime}
+                onChange={(e) => setBatchDateTime(e.target.value)}
+                className="bg-sky-950/80 border border-sky-700 text-white rounded-lg px-2.5 py-1 text-xs font-mono outline-none focus:ring-2 focus:ring-sky-400 [color-scheme:dark]"
+              />
+              <button
+                type="button"
+                onClick={() => setBatchDateTime(getNowLocalDatetimeInput())}
+                className="px-2.5 py-1 bg-sky-800 hover:bg-sky-700 text-sky-100 rounded-lg font-medium transition"
+              >
+                現在
+              </button>
+              {batchDateTime && (
+                <button
+                  type="button"
+                  onClick={() => setBatchDateTime('')}
+                  title="清除"
+                  className="p-1 text-sky-300 hover:text-white rounded hover:bg-sky-800 transition"
+                >
+                  <X className="w-3.5 h-3.5" />
                 </button>
               )}
               <button
-                onClick={onClearSelection}
-                className="bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded-lg transition"
+                type="button"
+                disabled={!parsedBatchIso}
+                onClick={() => {
+                  if (parsedBatchIso) onBatchInspectionTime(parsedBatchIso);
+                }}
+                className="px-3 py-1 bg-teal-600 hover:bg-teal-500 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-lg font-semibold transition"
               >
-                取消選擇
+                套用檢測時間
               </button>
             </div>
           </div>

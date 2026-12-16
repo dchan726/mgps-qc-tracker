@@ -135,6 +135,7 @@ export function App() {
     appendQuickRemarkToItem,
     updateTestResults,
     batchUpdateStatus,
+    batchUpdateInspectionTime,
     batchUpdateFullTest,
     batchUpdateCylinderTest,
     batchUpdateInspectionMeta,
@@ -444,17 +445,46 @@ export function App() {
     setActiveTab('table');
   };
 
-  const handleBatchStatus = async (newStatus: QcStatus) => {
+  const handleBatchStatus = async (newStatus: QcStatus, customInspectedAt?: string) => {
     if (!role || !permissions?.canInspect || selectedIds.length === 0) return;
     if (permissions.canManageData) {
       createSnapshot(`批量更新狀態前 (${selectedIds.length}點)`, data, true);
     }
     const targetIds = [...selectedIds];
-    await batchUpdateStatus(targetIds, newStatus, actorName, role);
+    await batchUpdateStatus(targetIds, newStatus, actorName, role, customInspectedAt);
     showToast(
       `已批量更新 ${targetIds.length} 個點位狀態為「${getStatusConfig(newStatus).label}」`,
       'success',
     );
+    setSelectedIds([]);
+  };
+
+  const handleBatchInspectionTime = async (customInspectedAt: string) => {
+    if (!role || !permissions?.canInspect || selectedIds.length === 0 || !customInspectedAt) {
+      return;
+    }
+    if (permissions.canManageData) {
+      createSnapshot(`批量修改檢測時間前 (${selectedIds.length}點)`, data, true);
+    }
+    const targetIds = [...selectedIds];
+    const { updatedCount, skippedCount } = await batchUpdateInspectionTime(
+      targetIds,
+      customInspectedAt,
+      actorName,
+      role,
+    );
+    if (updatedCount === 0) {
+      showToast('勾選點位皆非本人檢驗紀錄，未更新檢測時間', 'error');
+      return;
+    }
+    if (skippedCount > 0) {
+      showToast(
+        `已更新 ${updatedCount} 個點位檢測時間（略過 ${skippedCount} 點非本人紀錄）`,
+        'success',
+      );
+    } else {
+      showToast(`已更新 ${updatedCount} 個點位檢測時間`, 'success');
+    }
     setSelectedIds([]);
   };
 
@@ -493,6 +523,10 @@ export function App() {
       isCylinderTest: boolean;
       status: QcStatus;
       remark: string;
+      formalInspectedAt?: string;
+      formalTimeEdited?: boolean;
+      cylinderInspectedAt?: string;
+      cylinderTimeEdited?: boolean;
     },
   ) => {
     if (!role || !permissions?.canInspect) return;
@@ -1163,7 +1197,8 @@ export function App() {
             onClearSelection={() => setSelectedIds([])}
             onSelectAllInGroup={handleSelectAllInGroup}
             onToggleItemSelect={handleToggleItemSelect}
-            onBatchStatus={(s) => void handleBatchStatus(s)}
+            onBatchStatus={(s, dt) => void handleBatchStatus(s, dt)}
+            onBatchInspectionTime={(dt) => void handleBatchInspectionTime(dt)}
             onBatchFullTest={(flag) => void handleBatchFullTest(flag)}
             onBatchCylinderTest={(flag) => void handleBatchCylinderTest(flag)}
             onOpenBatchAudit={() => setShowBatchAuditModal(true)}
@@ -1303,6 +1338,8 @@ export function App() {
           item={testingItem}
           qcCriteria={qcCriteria}
           quickRemarks={quickRemarks}
+          role={role}
+          actorName={actorName}
           canManageData={permissions.canManageData}
           canUseHandoverBoard={permissions.canUseHandoverBoard}
           onClose={() => setTestingItemId(null)}

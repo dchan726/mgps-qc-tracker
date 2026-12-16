@@ -700,6 +700,21 @@ export const firebaseOps = {
     }
   },
 
+  updateBatchItemPatches: async (
+    updates: Array<{ id: string; patch: Partial<TuItem> }>,
+  ): Promise<void> => {
+    if (!authInstance?.currentUser || !dbInstance || !updates.length) return;
+    const nowIso = new Date().toISOString();
+    for (let i = 0; i < updates.length; i += CHUNK_SIZE) {
+      const chunk = updates.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(dbInstance);
+      chunk.forEach(({ id, patch }) => {
+        batch.update(getPublicDoc(id), { ...patch, updatedAt: nowIso });
+      });
+      await batch.commit();
+    }
+  },
+
   saveBatch: async (items: TuItem[]): Promise<void> => {
     if (!authInstance?.currentUser || !dbInstance || !items.length) return;
     for (let i = 0; i < items.length; i += CHUNK_SIZE) {

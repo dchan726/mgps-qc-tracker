@@ -2,6 +2,7 @@ import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  CalendarClock,
   Check,
   CheckCheck,
   CheckCircle2,
@@ -18,7 +19,16 @@ import type {
   QcTestCriterion,
   QcTestResultsMap,
   TuItem,
+  UserRole,
 } from '../../types/qc';
+import {
+  canEditCylinderInspectionTime,
+  canEditFormalInspectionTime,
+  fromLocalDatetimeInput,
+  getCylinderInspectionMeta,
+  getNowLocalDatetimeInput,
+  toLocalDatetimeInput,
+} from '../../utils/inspectionTime';
 import { appendQuickRemark, cleanSupplyZone, extractFloor } from '../../utils/normalizers';
 import {
   evaluateTestItem,
@@ -26,14 +36,31 @@ import {
   getApplicableCriteria,
   getCylinderCriteria,
   getSuggestedOverallStatus,
+  sanitizeTestResultsMap,
   summarizeCylinderTests,
   summarizeItemTests,
 } from '../../utils/qcCriteria';
+
+const formatDisplayTime = (iso?: string): string => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('zh-HK', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+};
 
 interface TuTestModalProps {
   item: TuItem | null;
   qcCriteria: QcTestCriteriaByGas;
   quickRemarks: string[];
+  role: UserRole;
+  actorName: string;
   canManageData: boolean;
   canUseHandoverBoard: boolean;
   onClose: () => void;
@@ -46,6 +73,10 @@ interface TuTestModalProps {
       isCylinderTest: boolean;
       status: QcStatus;
       remark: string;
+      formalInspectedAt?: string;
+      formalTimeEdited?: boolean;
+      cylinderInspectedAt?: string;
+      cylinderTimeEdited?: boolean;
     },
   ) => Promise<void>;
   onCopyToHandover?: (item: TuItem) => void;
@@ -56,6 +87,8 @@ export function TuTestModal({
   item,
   qcCriteria,
   quickRemarks,
+  role,
+  actorName,
   canManageData,
   canUseHandoverBoard,
   onClose,
@@ -70,6 +103,10 @@ export function TuTestModal({
   const [status, setStatus] = useState<QcStatus>('Pending');
   const [manualStatusOverride, setManualStatusOverride] = useState(false);
   const [remark, setRemark] = useState('');
+  const [formalDateTime, setFormalDateTime] = useState('');
+  const [formalTimeEdited, setFormalTimeEdited] = useState(false);
+  const [cylinderDateTime, setCylinderDateTime] = useState('');
+  const [cylinderTimeEdited, setCylinderTimeEdited] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const initializedIdRef = useRef<string | null>(null);
 
@@ -87,8 +124,17 @@ export function TuTestModal({
     setStatus(item.status);
     setManualStatusOverride(false);
     setRemark(item.remark || '');
+    setFormalDateTime(toLocalDatetimeInput(item.inspectedAt));
+    setFormalTimeEdited(false);
+    const cylMeta = getCylinderInspectionMeta(item.cylinderTestResults, actorName);
+    const initialCylIso =
+      role === 'qc' && cylMeta.hasOwnEntries
+        ? cylMeta.ownInspectedAt || cylMeta.inspectedAt
+        : cylMeta.inspectedAt;
+    setCylinderDateTime(toLocalDatetimeInput(initialCylIso));
+    setCylinderTimeEdited(false);
     setIsSaving(false);
-  }, [item]);
+  }, [item, actorName, role]);
 
   const applicableCriteria = useMemo(
     () => (item ? getApplicableCriteria(qcCriteria, item.gasType, isFullTest) : []),
@@ -141,6 +187,28 @@ export function TuTestModal({
   const statusCfg = getStatusConfig(status);
   const floorLabel = extractFloor(item.floor, item.supply, item.tuNo);
   const supplyLabel = cleanSupplyZone(item.supply, item.tuNo);
+
+  const hasFormalChanges =
+    status !== item.status ||
+    remark !== (item.remark || '') ||
+    isFullTest !== Boolean(item.isFullTest) ||
+    JSON.stringify(sanitizeTestResultsMap(results) || {}) !==
+      JSON.stringify(sanitizeTestResultsMap(item.testResults) || {});
+
+  const hasCylinderChanges =
+    JSON.stringify(sanitizeTestResultsMap(cylinderResults) || {}) !==
+    JSON.stringify(sanitizeTestResultsMap(item.cylinderTestResults) || {});
+
+  const canEditFormalTime = canEditFormalInspectionTime(item, role, actorName, hasFormalChanges);
+  const canEditCylTime = canEditCylinderInspectionTime(item, role, actorName, hasCylinderChanges);
+  const cylMeta = getCylinderInspectionMeta(item.cylinderTestResults, actorName);
+
+  const parsedFormalIso = fromLocalDatetimeInput(formalDateTime);
+  const parsedCylinderIso = fromLocalDatetimeInput(cylinderDateTime);
+  const invalidQcFormalTime = role === 'qc' && formalTimeEdited && !parsedFormalIso;
+  const invalidQcCylTime =
+    role === 'qc' && isCylinderTest && cylinderTimeEdited && !parsedCylinderIso;
+  const canSaveForm = !isSaving && !invalidQcFormalTime && !invalidQcCylTime;
 
   const syncStatusFromResults = (
     nextResults: QcTestResultsMap,
@@ -287,6 +355,7 @@ export function TuTestModal({
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!canSaveForm) return;
     setIsSaving(true);
     try {
       await onSave(item.id, {
@@ -296,6 +365,10 @@ export function TuTestModal({
         isCylinderTest,
         status,
         remark,
+        ...(formalTimeEdited ? { formalInspectedAt: parsedFormalIso, formalTimeEdited: true } : {}),
+        ...(isCylinderTest && cylinderTimeEdited
+          ? { cylinderInspectedAt: parsedCylinderIso, cylinderTimeEdited: true }
+          : {}),
       });
       onClose();
     } finally {
@@ -563,8 +636,55 @@ export function TuTestModal({
             {/* Cylinder Test Criteria (independent record) */}
             {isCylinderTest && (
               <div className="space-y-2">
-                <div className="flex items-center space-x-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-amber-800 text-xs">Cylinder Test</span>
+                  {canEditCylTime ? (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="inline-flex items-center space-x-1 text-slate-500 font-medium">
+                        <CalendarClock className="w-3.5 h-3.5 text-amber-600" />
+                        <span>檢測日期時間</span>
+                      </span>
+                      <input
+                        type="datetime-local"
+                        value={cylinderDateTime}
+                        onChange={(e) => {
+                          setCylinderDateTime(e.target.value);
+                          setCylinderTimeEdited(true);
+                        }}
+                        className={`bg-white border rounded-lg px-2 py-1 text-[11px] font-mono outline-none focus:ring-2 focus:ring-amber-500 ${
+                          invalidQcCylTime ? 'border-rose-400' : 'border-slate-300'
+                        }`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCylinderDateTime(getNowLocalDatetimeInput());
+                          setCylinderTimeEdited(true);
+                        }}
+                        className="text-sky-600 hover:underline font-medium px-1"
+                      >
+                        現在
+                      </button>
+                      {canManageData && cylinderDateTime && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCylinderDateTime('');
+                            setCylinderTimeEdited(true);
+                          }}
+                          className="text-slate-400 hover:text-rose-600 font-medium px-1"
+                        >
+                          清除
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    cylMeta.hasAnyEntries && (
+                      <span className="text-[11px] text-slate-500 font-mono">
+                        {cylMeta.inspectedBy || '—'} · {formatDisplayTime(cylMeta.inspectedAt)}
+                      </span>
+                    )
+                  )}
                 </div>
                 {cylinderCriteria.length > 0 ? (
                   <div className="space-y-2">
@@ -650,6 +770,55 @@ export function TuTestModal({
                 )}
               </div>
 
+              {/* Formal Inspection Date & Time */}
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+                <span className="inline-flex items-center space-x-1.5 font-semibold text-slate-700">
+                  <CalendarClock className="w-3.5 h-3.5 text-sky-600" />
+                  <span>檢測日期時間</span>
+                </span>
+                {canEditFormalTime ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      type="datetime-local"
+                      value={formalDateTime}
+                      onChange={(e) => {
+                        setFormalDateTime(e.target.value);
+                        setFormalTimeEdited(true);
+                      }}
+                      className={`bg-white border rounded-lg px-2.5 py-1 text-xs font-mono outline-none focus:ring-2 focus:ring-sky-500 ${
+                        invalidQcFormalTime ? 'border-rose-400' : 'border-slate-300'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormalDateTime(getNowLocalDatetimeInput());
+                        setFormalTimeEdited(true);
+                      }}
+                      className="text-sky-600 hover:underline text-[11px] font-medium px-1"
+                    >
+                      現在
+                    </button>
+                    {canManageData && formalDateTime && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormalDateTime('');
+                          setFormalTimeEdited(true);
+                        }}
+                        className="text-slate-400 hover:text-rose-600 text-[11px] font-medium px-1"
+                      >
+                        清除
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-slate-500 font-mono">
+                    {item.inspectedBy || '—'} · {formatDisplayTime(item.inspectedAt)}
+                  </span>
+                )}
+              </div>
+
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <label className="font-semibold text-slate-700">檢驗備註</label>
@@ -729,7 +898,7 @@ export function TuTestModal({
               </button>
               <button
                 type="submit"
-                disabled={isSaving}
+                disabled={!canSaveForm}
                 className="inline-flex items-center space-x-1.5 px-4 py-2 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white rounded-xl font-bold shadow-xs transition"
               >
                 <Check className="w-4 h-4" />
