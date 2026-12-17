@@ -9,7 +9,10 @@ import {
   computeHistoricalWorkDaysMap,
   formatScheduleAsShareText,
   generateFairSchedule,
+  gridToTsv,
   inferDefaultAvailableCodes,
+  inferYearMonthFromSheetName,
+  parseDutyRosterGrid,
   parseDutyRosterText,
 } from '../utils/rosterScheduler';
 
@@ -310,5 +313,65 @@ describe('rosterScheduler', () => {
       '2028-01-26': '農曆新年假期',
       '2028-01-27': '農曆新年假期',
     });
+  });
+
+  it('auto-detects date header past row 5 and non-column-A staff names with serial/team columns', () => {
+    const grid: string[][] = [
+      ['MGPS 醫療氣體團隊更表'],
+      ['版本: v2'],
+      [''],
+      ['備註: 空白為可排班'],
+      [''],
+      ['', '', '', '', ''],
+      ['編號', '部門', '姓名', '1', '2', '3', '4'],
+      ['', '', '星期', '一', '二', '三', '四'],
+      ['1', 'MGPS', '小明', '', 'AL', '', ''],
+      ['2', 'MGPS', '小華', 'OFF', '', '', 'SL'],
+      ['Total', '', '', '1', '1', '2', '1'],
+    ];
+
+    const parsed = parseDutyRosterGrid(grid, { referenceMonth: '2026-12' });
+    expect(parsed.dates).toEqual(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04']);
+    expect(parsed.rows.map((r) => r.name)).toEqual(['小明', '小華']);
+    expect(parsed.rows[0].cells['2026-12-02']).toBe('AL');
+    expect(parsed.rows[1].cells['2026-12-01']).toBe('OFF');
+  });
+
+  it('auto-detects staff name column by unique non-numeric text when no name header label exists', () => {
+    const grid: string[][] = [
+      ['', '', '14/12', '15/12', '16/12'],
+      ['1', 'Team A', 'D', 'AL', 'D'],
+      ['2', 'Team A', 'OFF', 'D', 'D'],
+    ];
+    // Add third column for actual names so col 0 = number, col 1 = repeated team, col 2 = unique staff names
+    const multiLeftGrid: string[][] = [
+      ['', '', '', '14/12', '15/12', '16/12'],
+      ['1', 'Team A', 'Alice', 'D', 'AL', 'D'],
+      ['2', 'Team A', 'Bob', 'OFF', 'D', 'D'],
+      ['3', 'Team A', 'Charlie', 'D', 'D', ''],
+    ];
+
+    expect(parseDutyRosterGrid(grid, { referenceMonth: '2026-12', dateOrder: 'DM' }).rows).toHaveLength(1);
+    const parsed = parseDutyRosterGrid(multiLeftGrid, { referenceMonth: '2026-12', dateOrder: 'DM' });
+    expect(parsed.rows.map((r) => r.name)).toEqual(['Alice', 'Bob', 'Charlie']);
+  });
+
+  it('infers year and month from common Google Sheet tab names', () => {
+    expect(inferYearMonthFromSheetName('2026-12')).toEqual({ year: 2026, month: '12' });
+    expect(inferYearMonthFromSheetName('2027年1月 更表')).toEqual({ year: 2027, month: '01' });
+    expect(inferYearMonthFromSheetName('Dec 2026')).toEqual({ year: 2026, month: '12' });
+    expect(inferYearMonthFromSheetName('2026_03_Roster')).toEqual({ year: 2026, month: '03' });
+    expect(inferYearMonthFromSheetName('202611')).toEqual({ year: 2026, month: '11' });
+    expect(inferYearMonthFromSheetName('5月')).toEqual({ month: '05' });
+    expect(inferYearMonthFromSheetName('Summary')).toBeNull();
+  });
+
+  it('converts 2D sheet rows to sanitized TSV without breaking cells containing newlines or tabs', () => {
+    const tsv = gridToTsv([
+      ['姓名', '1/12', '2/12'],
+      ['小明', 'D\n早更', 'AL\t年假'],
+      ['', '', ''],
+    ]);
+    expect(tsv).toBe('姓名\t1/12\t2/12\n小明\tD 早更\tAL 年假');
   });
 });

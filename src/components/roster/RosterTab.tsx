@@ -1,10 +1,13 @@
 import type React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CalendarDays,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
+  FileSpreadsheet,
   List,
   Lock,
   LockOpen,
@@ -19,6 +22,11 @@ import {
   X,
 } from 'lucide-react';
 import { ROSTER_PREFS_STORAGE_KEY } from '../../config/constants';
+import {
+  GoogleSheetRosterError,
+  fetchGoogleSheetRoster,
+  fetchGoogleSheetTabs,
+} from '../../services/googleSheetRoster';
 import type {
   RosterContinuityMode,
   SavedQcSchedule,
@@ -38,7 +46,9 @@ import {
   formatDateWithWeekday,
   formatScheduleAsShareText,
   generateFairSchedule,
+  gridToTsv,
   inferDefaultAvailableCodes,
+  inferYearMonthFromSheetName,
   isWeekendDate,
   parseDutyRosterText,
 } from '../../utils/rosterScheduler';
@@ -71,6 +81,8 @@ interface StoredRosterPrefs {
   ignoreAvailabilityCount?: boolean;
   scheduleViewMode?: 'list' | 'calendar';
   defaultDailyRequired?: number;
+  googleSheetName?: string;
+  googleSheetRange?: string;
 }
 
 const ROSTER_PREFS_VERSION = 2;
@@ -168,6 +180,25 @@ export function RosterTab({
   const [holidayVersion, setHolidayVersion] = useState(0);
   const [isSyncingHolidays, setIsSyncingHolidays] = useState(false);
 
+  // Google Sheet direct sync states (Admin)
+  const [googleSheets, setGoogleSheets] = useState<string[]>([]);
+  const [googleSheetTitle, setGoogleSheetTitle] = useState('');
+  const [selectedSheetName, setSelectedSheetName] = useState<string>(
+    () => initialPrefs.googleSheetName || '',
+  );
+  const [googleSheetRange, setGoogleSheetRange] = useState<string>(
+    () => initialPrefs.googleSheetRange || '',
+  );
+  const [googleSheetStatus, setGoogleSheetStatus] = useState<
+    'idle' | 'loading_tabs' | 'ready' | 'unconfigured' | 'error'
+  >('idle');
+  const [googleSheetError, setGoogleSheetError] = useState('');
+  const [isPullingSheet, setIsPullingSheet] = useState(false);
+  const [lastSheetSync, setLastSheetSync] = useState<{ sheet: string; syncedAt: string } | null>(
+    null,
+  );
+  const [showManualImport, setShowManualImport] = useState(false);
+
   const yearOptions = useMemo(() => {
     const base = getCurrentYear();
     const list: number[] = [];
@@ -203,6 +234,110 @@ export function RosterTab({
       active = false;
     };
   }, []);
+
+  const applyInferredSheetMonth = useCallback((sheetName: string) => {
+    const inferred = inferYearMonthFromSheetName(sheetName);
+    if (!inferred) return;
+    if (inferred.year) setReferenceYear(inferred.year);
+    if (inferred.month) setReferenceMonthNum(inferred.month);
+  }, []);
+
+  const loadGoogleSheetTabs = useCallback(
+    async (notifyOnFeedback: boolean) => {
+      if (!canManageRoster) return;
+      setGoogleSheetStatus('loading_tabs');
+      setGoogleSheetError('');
+      try {
+        const res = await fetchGoogleSheetTabs();
+        setGoogleSheets(res.sheets);
+        setGoogleSheetTitle(res.spreadsheetTitle);
+        setGoogleSheetStatus('ready');
+
+        setSelectedSheetName((prev) => {
+          if (prev && res.sheets.includes(prev)) return prev;
+          const nowYear = getCurrentYear();
+          const nowMonth = getCurrentMonthNum();
+          const matchedCurrent = res.sheets.find((name) => {
+            const ym = inferYearMonthFromSheetName(name);
+            return ym?.month === nowMonth && (!ym.year || ym.year === nowYear);
+          });
+          const next = matchedCurrent || res.sheets[0] || '';
+          if (next) applyInferredSheetMonth(next);
+          return next;
+        });
+
+        if (notifyOnFeedback) {
+          onNotify(`已載入 ${res.sheets.length} 個工作表分頁`, 'success');
+        }
+      } catch (err) {
+        if (
+          err instanceof GoogleSheetRosterError &&
+          (err.code === 'not_configured' || err.code === 'invalid_config')
+        ) {
+          setGoogleSheetStatus('unconfigured');
+          setGoogleSheetError('');
+          if (notifyOnFeedback) {
+            onNotify(err.message, 'error');
+          }
+          return;
+        }
+        const msg = err instanceof Error ? err.message : '無法載入 Google Sheet 分頁';
+        setGoogleSheetStatus('error');
+        setGoogleSheetError(msg);
+        if (notifyOnFeedback) {
+          onNotify(msg, 'error');
+        }
+      }
+    },
+    [applyInferredSheetMonth, canManageRoster, onNotify],
+  );
+
+  // Auto-load Google Sheet tab list when Admin opens RosterTab
+  useEffect(() => {
+    if (!canManageRoster) return;
+    void loadGoogleSheetTabs(false);
+  }, [canManageRoster, loadGoogleSheetTabs]);
+
+  const handleSelectSheetName = (nextName: string) => {
+    setSelectedSheetName(nextName);
+    applyInferredSheetMonth(nextName);
+  };
+
+  const handlePullGoogleSheet = async () => {
+    if (isPullingSheet) return;
+    const sheet = selectedSheetName.trim();
+    if (!sheet) {
+      onNotify('請先選擇工作表分頁', 'error');
+      return;
+    }
+
+    setIsPullingSheet(true);
+    setGoogleSheetError('');
+    try {
+      const res = await fetchGoogleSheetRoster(sheet, googleSheetRange.trim());
+      applyInferredSheetMonth(res.sheet);
+      const tsv = gridToTsv(res.rows);
+      if (!tsv) {
+        onNotify(`工作表「${res.sheet}」沒有可讀取資料`, 'error');
+        return;
+      }
+
+      lastParsedSigRef.current = '';
+      setRawText(tsv);
+      const d = new Date(res.fetchedAt);
+      const syncedAt = Number.isNaN(d.getTime())
+        ? ''
+        : d.toLocaleTimeString('zh-Hant', { hour: '2-digit', minute: '2-digit', hour12: false });
+      setLastSheetSync({ sheet: res.sheet, syncedAt });
+      onNotify(`已提取「${res.sheet}」更表`, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '提取 Google Sheet 失敗';
+      setGoogleSheetError(msg);
+      onNotify(msg, 'error');
+    } finally {
+      setIsPullingSheet(false);
+    }
+  };
 
   const holidayMeta = useMemo(() => {
     void holidayVersion;
@@ -290,6 +425,8 @@ export function RosterTab({
       ignoreAvailabilityCount,
       scheduleViewMode,
       defaultDailyRequired,
+      googleSheetName: selectedSheetName,
+      googleSheetRange,
     });
   }, [
     availableCodes,
@@ -304,6 +441,8 @@ export function RosterTab({
     ignoreAvailabilityCount,
     scheduleViewMode,
     defaultDailyRequired,
+    selectedSheetName,
+    googleSheetRange,
   ]);
 
   const historicalDaysMap = useMemo(
@@ -850,37 +989,152 @@ export function RosterTab({
               onChange={handleCsvUpload}
               className="hidden"
             />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="flex items-center space-x-1 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>上傳 CSV</span>
-            </button>
-
-            {rawText && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRawText('');
-                  lastParsedSigRef.current = '';
-                }}
-                className="px-2.5 py-1.5 text-slate-500 hover:text-rose-600 rounded-lg font-medium transition"
-              >
-                清空貼上區
-              </button>
-            )}
           </div>
         </div>
 
-        <textarea
-          rows={4}
-          value={rawText}
-          onChange={(e) => setRawText(e.target.value)}
-          placeholder="從 Google Sheet 選取「人名 × 日期」範圍按 Ctrl+C，在此處直接 Ctrl+V 貼上（或按右上角上傳 CSV）..."
-          className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-xs font-mono focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none resize-y"
-        />
+        {/* Google Sheet Direct Sync Bar */}
+        <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center space-x-1.5 font-bold text-emerald-800">
+                <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                <span>{googleSheetTitle || 'Google Sheet'}</span>
+              </span>
+
+              {googleSheetStatus === 'unconfigured' ? (
+                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-medium">
+                  未設定 Google Sheet 連線
+                </span>
+              ) : (
+                <>
+                  <select
+                    value={selectedSheetName}
+                    onChange={(e) => handleSelectSheetName(e.target.value)}
+                    disabled={googleSheetStatus === 'loading_tabs' || googleSheets.length === 0}
+                    aria-label="工作表"
+                    className="bg-white border border-emerald-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50 min-w-[140px]"
+                  >
+                    {googleSheets.length === 0 ? (
+                      <option value="">
+                        {googleSheetStatus === 'loading_tabs' ? '載入分頁中...' : '無可用分頁'}
+                      </option>
+                    ) : (
+                      googleSheets.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))
+                    )}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => void loadGoogleSheetTabs(true)}
+                    disabled={googleSheetStatus === 'loading_tabs'}
+                    title="重新整理分頁清單"
+                    className="p-1.5 bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg transition disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        googleSheetStatus === 'loading_tabs' ? 'animate-spin' : ''
+                      }`}
+                    />
+                  </button>
+
+                  <input
+                    type="text"
+                    value={googleSheetRange}
+                    onChange={(e) => setGoogleSheetRange(e.target.value)}
+                    placeholder="範圍 A1:AF30"
+                    aria-label="讀取範圍"
+                    className="w-28 bg-white border border-emerald-200 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-700 outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => void handlePullGoogleSheet()}
+                    disabled={
+                      isPullingSheet ||
+                      googleSheetStatus === 'loading_tabs' ||
+                      !selectedSheetName
+                    }
+                    className="flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-2xs transition disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isPullingSheet ? 'animate-spin' : ''}`} />
+                    <span>{isPullingSheet ? '提取中...' : '提取更表'}</span>
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {lastSheetSync && (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">
+                  已同步 {lastSheetSync.sheet}
+                  {lastSheetSync.syncedAt ? ` · ${lastSheetSync.syncedAt}` : ''}
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowManualImport((v) => !v)}
+                className="flex items-center space-x-1 px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 rounded-lg text-[11px] font-semibold transition"
+              >
+                <span>手動貼上 / CSV</span>
+                {showManualImport ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {googleSheetError && (
+            <div className="flex items-center space-x-1.5 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>{googleSheetError}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Collapsible Manual Paste / CSV Fallback */}
+        {showManualImport && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-end gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center space-x-1 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>上傳 CSV</span>
+              </button>
+
+              {rawText && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRawText('');
+                    setLastSheetSync(null);
+                    lastParsedSigRef.current = '';
+                  }}
+                  className="px-2.5 py-1.5 text-slate-500 hover:text-rose-600 rounded-lg font-medium transition"
+                >
+                  清空
+                </button>
+              )}
+            </div>
+
+            <textarea
+              rows={4}
+              value={rawText}
+              onChange={(e) => setRawText(e.target.value)}
+              placeholder="貼上 TSV / CSV 更表內容..."
+              className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-xs font-mono focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none resize-y"
+            />
+          </div>
+        )}
 
         {parsed.warnings.length > 0 && (
           <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-3 py-2 text-xs space-y-0.5">

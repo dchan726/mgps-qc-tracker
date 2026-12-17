@@ -311,6 +311,15 @@ export const logoutFirebase = async (): Promise<void> => {
   await signOut(authInstance);
 };
 
+export const getCurrentAuthIdToken = async (): Promise<string | null> => {
+  if (!authInstance?.currentUser) return null;
+  try {
+    return await authInstance.currentUser.getIdToken();
+  } catch {
+    return null;
+  }
+};
+
 export interface FirestoreSubscriptionCallbacks {
   onDataUpdate: (items: Record<string, unknown>[]) => void;
   onImportHistoryUpdate: (records: Record<string, unknown>[]) => void;

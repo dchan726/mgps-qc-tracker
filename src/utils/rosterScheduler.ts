@@ -60,24 +60,42 @@ export interface FairScheduleResult {
 
 const MONTH_ABBR_MAP: Record<string, number> = {
   jan: 1,
+  january: 1,
   feb: 2,
+  february: 2,
   mar: 3,
+  march: 3,
   apr: 4,
+  april: 4,
   may: 5,
   jun: 6,
+  june: 6,
   jul: 7,
+  july: 7,
   aug: 8,
+  august: 8,
   sep: 9,
   sept: 9,
+  september: 9,
   oct: 10,
+  october: 10,
   nov: 11,
+  november: 11,
   dec: 12,
+  december: 12,
 };
 
 const WEEKDAY_LABELS = ['日', '一', '二', '三', '四', '五', '六'];
 
 const NON_STAFF_ROW_REGEX =
   /^(?:日期|date|day|weekday|星期|週|name|姓名|staff|員工|total|合計|總計|小計|count|備註|remark|notes?)$/i;
+
+const SUMMARY_ROW_REGEX = /^(?:total|合計|總計|小計|count|備註|remark|notes?)$/i;
+
+const NAME_HEADER_REGEX =
+  /^(?:name|staff\s*name|employee\s*name|姓名|員工姓名|人員姓名|員工|人員|staff|qc|inspector)$/i;
+
+const PURE_NUMBER_REGEX = /^\d+(?:\.\d+)?$/;
 
 const WEEKDAY_CELL_REGEX =
   /^(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|一|二|三|四|五|六|日|週[一二三四五六日]|星期[一二三四五六日])$/i;
@@ -240,14 +258,127 @@ const parseDateCell = (
   return null;
 };
 
+export const gridToTsv = (rows: string[][]): string =>
+  rows
+    .map((row) =>
+      (Array.isArray(row) ? row : [])
+        .map((cell) => String(cell ?? '').replace(/[\t\r\n]+/g, ' ').trim())
+        .join('\t'),
+    )
+    .filter((line) => line.replace(/\t/g, '').trim().length > 0)
+    .join('\n');
+
+export const inferYearMonthFromSheetName = (
+  sheetName: string,
+): { year?: number; month?: string } | null => {
+  const cleaned = String(sheetName || '').trim();
+  if (!cleaned) return null;
+
+  const isValidYm = (y: number, m: number) => y >= 2000 && y <= 2100 && m >= 1 && m <= 12;
+
+  // 1. YYYY-MM / YYYY_MM / YYYY.MM / YYYY/MM / YYYY MM / YYYY年M月
+  const ymd = /(?:^|[^\d])(\d{4})\s*(?:[-_./\s]|年)\s*(\d{1,2})(?:月)?(?:[^\d]|$)/.exec(cleaned);
+  if (ymd) {
+    const y = Number(ymd[1]);
+    const m = Number(ymd[2]);
+    if (isValidYm(y, m)) return { year: y, month: pad2(m) };
+  }
+
+  // 2. Compact YYYYMM (e.g. 202612)
+  const compact = /(?:^|[^\d])(\d{4})(\d{2})(?:[^\d]|$)/.exec(cleaned);
+  if (compact) {
+    const y = Number(compact[1]);
+    const m = Number(compact[2]);
+    if (isValidYm(y, m)) return { year: y, month: pad2(m) };
+  }
+
+  // 3. Month name + Year (e.g. Dec 2026, December_2026, Dec-26)
+  const monYear =
+    /(?:^|[^A-Za-z])([A-Za-z]{3,9})[\s\-_./]*(\d{2,4})(?:[^\d]|$)/.exec(cleaned);
+  if (monYear) {
+    const m = MONTH_ABBR_MAP[monYear[1].toLowerCase()];
+    if (m) {
+      const y = monYear[2].length === 2 ? 2000 + Number(monYear[2]) : Number(monYear[2]);
+      if (isValidYm(y, m)) return { year: y, month: pad2(m) };
+    }
+  }
+
+  // 4. Year + Month name (e.g. 2026 Dec, 2026-Dec)
+  const yearMon =
+    /(?:^|[^\d])(\d{4})[\s\-_./]*([A-Za-z]{3,9})(?:[^A-Za-z]|$)/.exec(cleaned);
+  if (yearMon) {
+    const y = Number(yearMon[1]);
+    const m = MONTH_ABBR_MAP[yearMon[2].toLowerCase()];
+    if (m && isValidYm(y, m)) return { year: y, month: pad2(m) };
+  }
+
+  // 5. Month-only Chinese (e.g. 12月)
+  const zhMonth = /(?:^|[^\d])(\d{1,2})月/.exec(cleaned);
+  if (zhMonth) {
+    const m = Number(zhMonth[1]);
+    if (m >= 1 && m <= 12) return { month: pad2(m) };
+  }
+
+  // 6. Month-only English (e.g. Dec, December)
+  const enTokens = cleaned.match(/[A-Za-z]{3,9}/g) || [];
+  for (const tok of enTokens) {
+    const m = MONTH_ABBR_MAP[tok.toLowerCase()];
+    if (m) return { month: pad2(m) };
+  }
+
+  return null;
+};
+
+const detectStaffNameColIdx = (
+  grid: string[][],
+  headerRowIdx: number,
+  firstDateCol: number,
+): number => {
+  if (firstDateCol <= 1) return 0;
+
+  // 1. Prefer a column left of dates whose header cell explicitly indicates staff name
+  const headerRowsToCheck = headerRowIdx > 0 ? [headerRowIdx, headerRowIdx - 1] : [headerRowIdx];
+  for (const rIdx of headerRowsToCheck) {
+    const row = grid[rIdx] || [];
+    for (let c = 0; c < firstDateCol; c++) {
+      const val = String(row[c] || '').trim();
+      if (val && NAME_HEADER_REGEX.test(val)) {
+        return c;
+      }
+    }
+  }
+
+  // 2. Score candidate columns by count of unique non-numeric, non-header text values in data rows
+  let bestCol = 0;
+  let bestScore = -1;
+  for (let c = 0; c < firstDateCol; c++) {
+    const uniqueValues = new Set<string>();
+    for (let r = headerRowIdx + 1; r < grid.length; r++) {
+      const val = String(grid[r]?.[c] || '').trim();
+      if (!val) continue;
+      if (PURE_NUMBER_REGEX.test(val)) continue;
+      if (NON_STAFF_ROW_REGEX.test(val) || WEEKDAY_CELL_REGEX.test(val)) continue;
+      uniqueValues.add(val);
+    }
+    if (uniqueValues.size > bestScore || (uniqueValues.size === bestScore && c > bestCol)) {
+      bestScore = uniqueValues.size;
+      bestCol = c;
+    }
+  }
+
+  return bestCol;
+};
+
 /**
- * Parses pasted Google Sheet (TSV) or CSV duty roster with rows = staff, columns = dates.
+ * Parses a 2D roster grid (e.g. from Google Sheet or TSV/CSV) with rows = staff, columns = dates.
  */
-export const parseDutyRosterText = (
-  rawText: string,
+export const parseDutyRosterGrid = (
+  rawGrid: string[][],
   options: ParseDutyOptions = {},
 ): ParsedDutyRoster => {
-  const grid = parseGrid(rawText);
+  const grid = rawGrid
+    .map((row) => (Array.isArray(row) ? row.map((c) => String(c ?? '').trim()) : []))
+    .filter((row) => row.some((c) => c.length > 0));
   if (grid.length === 0) {
     return { dates: [], rows: [], uniqueCodes: [], warnings: [] };
   }
@@ -264,21 +395,27 @@ export const parseDutyRosterText = (
   const dateOrder = options.dateOrder || 'DM';
   const warnings: string[] = [];
 
-  // Auto-detect best date header row among top 5 rows
+  // Auto-detect best date header row among top 20 rows by unique valid date count
   let headerRowIdx = -1;
   let bestDateCols: Array<{ colIdx: number; date: string }> = [];
+  let bestUniqueCount = 0;
 
-  const scanLimit = Math.min(5, grid.length);
+  const scanLimit = Math.min(20, grid.length);
   for (let r = 0; r < scanLimit; r++) {
     const row = grid[r];
+    if (SUMMARY_ROW_REGEX.test(String(row[0] || '').trim())) continue;
+
     const matchedCols: Array<{ colIdx: number; date: string }> = [];
+    const uniqueInRow = new Set<string>();
     for (let c = 1; c < row.length; c++) {
       const parsed = parseDateCell(row[c], refYear, refMonth, dateOrder);
       if (parsed) {
         matchedCols.push({ colIdx: c, date: parsed });
+        uniqueInRow.add(parsed);
       }
     }
-    if (matchedCols.length > bestDateCols.length) {
+    if (uniqueInRow.size > bestUniqueCount) {
+      bestUniqueCount = uniqueInRow.size;
       bestDateCols = matchedCols;
       headerRowIdx = r;
     }
@@ -303,6 +440,9 @@ export const parseDutyRosterText = (
     }
   }
 
+  const firstDateCol = Math.min(...uniqueDateCols.map((c) => c.colIdx));
+  const nameColIdx = detectStaffNameColIdx(grid, headerRowIdx, firstDateCol);
+
   const dates = uniqueDateCols.map((c) => c.date).sort((a, b) => a.localeCompare(b));
   const codeSet = new Set<string>();
   const rows: ParsedDutyRow[] = [];
@@ -310,8 +450,10 @@ export const parseDutyRosterText = (
 
   for (let r = headerRowIdx + 1; r < grid.length; r++) {
     const line = grid[r];
-    const name = String(line[0] || '').trim();
+    const name = String(line[nameColIdx] || '').trim();
     if (!name || NON_STAFF_ROW_REGEX.test(name)) continue;
+    // Also skip summary rows whose label sits in column 0 even when nameColIdx > 0
+    if (nameColIdx > 0 && SUMMARY_ROW_REGEX.test(String(line[0] || '').trim())) continue;
 
     // Skip weekday sub-header rows (e.g. Mon, Tue, Wed...)
     const dateCells = uniqueDateCols.map((col) => String(line[col.colIdx] || '').trim());
@@ -351,6 +493,14 @@ export const parseDutyRosterText = (
 
   return { dates, rows, uniqueCodes, warnings };
 };
+
+/**
+ * Parses pasted Google Sheet (TSV) or CSV duty roster with rows = staff, columns = dates.
+ */
+export const parseDutyRosterText = (
+  rawText: string,
+  options: ParseDutyOptions = {},
+): ParsedDutyRoster => parseDutyRosterGrid(parseGrid(rawText), options);
 
 export const inferDefaultAvailableCodes = (uniqueCodes: string[]): string[] => {
   if (uniqueCodes.includes('')) {
