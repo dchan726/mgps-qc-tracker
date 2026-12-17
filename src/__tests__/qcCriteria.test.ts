@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_HTM0201_CRITERIA,
+  buildVacPassTestResults,
   cloneQcCriteria,
   evaluateTestItem,
   formatCriterionLimit,
@@ -304,5 +305,35 @@ describe('qcCriteria (HTM 02-01 2006 QC(MGPS))', () => {
     // v2 saved criteria respects deliberate deletion of cylinder_test items
     const keptV2 = sanitizeQcCriteria({ OXY: legacyV1Oxy }, 2);
     expect(keptV2.OXY.filter((c) => c.scope === 'cylinder_test')).toHaveLength(0);
+  });
+
+  it('auto-populates passing detail criteria for VAC items only on batch completion', () => {
+    const vacResults = buildVacPassTestResults(
+      { gasType: 'VAC', isFullTest: false, testResults: {} },
+      DEFAULT_HTM0201_CRITERIA,
+    );
+    expect(vacResults).toEqual({
+      vac_suction_identity: { value: 'pass' },
+    });
+    expect(
+      summarizeItemTests(
+        { gasType: 'VAC', isFullTest: false, testResults: vacResults },
+        DEFAULT_HTM0201_CRITERIA,
+      ),
+    ).toEqual({
+      total: 1,
+      tested: 1,
+      passed: 1,
+      failed: 0,
+      suggestedStatus: 'Completed',
+    });
+
+    // Non-VAC gases must not be auto-populated
+    expect(
+      buildVacPassTestResults(
+        { gasType: 'OXY', isFullTest: false, testResults: {} },
+        DEFAULT_HTM0201_CRITERIA,
+      ),
+    ).toBeUndefined();
   });
 });

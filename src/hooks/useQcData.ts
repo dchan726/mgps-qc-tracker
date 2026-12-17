@@ -48,6 +48,8 @@ import { buildInspectionStamp, canDeleteHandoverMessage } from '../utils/permiss
 import {
   DEFAULT_HTM0201_CRITERIA,
   QC_CRITERIA_SCHEMA_VERSION,
+  buildVacPassCylinderResults,
+  buildVacPassTestResults,
   cloneQcCriteria,
   formatCylinderResultsSummary,
   formatTestResultsSummary,
@@ -698,10 +700,20 @@ export const useQcData = (role: UserRole | null) => {
         inspectedBy: stamp.inspectedBy,
         inspectedAt: stamp.inspectedAt,
       };
-      if (newStatus === 'Completed' && item.isCylinderTest) {
-        patch.cylinderStatus = 'Completed';
-        patch.cylinderInspectedBy = stamp.inspectedBy;
-        patch.cylinderInspectedAt = stamp.inspectedAt;
+      if (newStatus === 'Completed') {
+        const vacFormalResults = buildVacPassTestResults(item, qcCriteria);
+        if (vacFormalResults) {
+          patch.testResults = vacFormalResults;
+        }
+        if (item.isCylinderTest) {
+          patch.cylinderStatus = 'Completed';
+          patch.cylinderInspectedBy = stamp.inspectedBy;
+          patch.cylinderInspectedAt = stamp.inspectedAt;
+          const vacCylResults = buildVacPassCylinderResults(item, qcCriteria, stamp);
+          if (vacCylResults) {
+            patch.cylinderTestResults = vacCylResults;
+          }
+        }
       }
       updates.push({ id: item.id, patch });
     }
@@ -759,14 +771,18 @@ export const useQcData = (role: UserRole | null) => {
         skippedCount += 1;
         continue;
       }
-      updates.push({
-        id: item.id,
-        patch: {
-          cylinderStatus: newStatus,
-          cylinderInspectedBy: stamp.inspectedBy,
-          cylinderInspectedAt: stamp.inspectedAt,
-        },
-      });
+      const patch: Partial<TuItem> = {
+        cylinderStatus: newStatus,
+        cylinderInspectedBy: stamp.inspectedBy,
+        cylinderInspectedAt: stamp.inspectedAt,
+      };
+      if (newStatus === 'Completed') {
+        const vacCylResults = buildVacPassCylinderResults(item, qcCriteria, stamp);
+        if (vacCylResults) {
+          patch.cylinderTestResults = vacCylResults;
+        }
+      }
+      updates.push({ id: item.id, patch });
     }
 
     if (updates.length === 0) {

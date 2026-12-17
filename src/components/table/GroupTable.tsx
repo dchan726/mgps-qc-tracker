@@ -20,7 +20,6 @@ import { cleanSupplyZone, normalizeTestPointKey } from '../../utils/normalizers'
 import {
   getCylinderOverallStatus,
   getItemTestCounts,
-  summarizeCylinderTests,
   summarizeItemTests,
 } from '../../utils/qcCriteria';
 import { evaluateItemSchedule } from '../../utils/schedule';
@@ -197,7 +196,6 @@ export function GroupTable({
                 );
                 const isCylMetaExpanded = Boolean(expandedCylMetaIds[item.id]);
                 const testSummary = canInspect ? summarizeItemTests(item, qcCriteria) : null;
-                const cylSummary = canInspect ? summarizeCylinderTests(item, qcCriteria) : null;
                 const cylStatus = item.isCylinderTest
                   ? getCylinderOverallStatus(item, qcCriteria)
                   : null;
@@ -233,85 +231,69 @@ export function GroupTable({
                         ) : (
                           <span>{item.tuNo}</span>
                         )}
-                        {item.isFullTest && (
-                          <span className="font-sans text-[10px] px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-800 border border-violet-300 font-bold">
-                            Full Test
-                          </span>
-                        )}
-                        {item.isCylinderTest && cylStatus && (
-                          canInspect ? (
-                            <button
-                              type="button"
-                              onClick={() => onOpenTestModal(item)}
-                              className={`font-sans text-[10px] px-1.5 py-0.5 rounded-full border font-bold transition ${
-                                cylStatus === 'Completed'
-                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200/70'
-                                  : cylStatus === 'Defect'
-                                    ? 'bg-rose-100 text-rose-800 border-rose-300 hover:bg-rose-200/70'
-                                    : 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200/70'
-                              }`}
-                            >
-                              {cylStatus === 'Completed'
-                                ? 'Cylinder 合格'
-                                : cylStatus === 'Defect'
-                                  ? 'Cylinder 缺失'
-                                  : 'Cylinder 未開始'}
-                              {cylSummary && cylSummary.tested > 0
-                                ? ` ${cylSummary.passed}/${cylSummary.total}`
-                                : ''}
-                            </button>
-                          ) : (
-                            <span
-                              className={`font-sans text-[10px] px-1.5 py-0.5 rounded-full border font-bold ${
-                                cylStatus === 'Completed'
-                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                  : cylStatus === 'Defect'
-                                    ? 'bg-rose-100 text-rose-800 border-rose-300'
-                                    : 'bg-amber-100 text-amber-800 border-amber-300'
-                              }`}
-                            >
-                              {cylStatus === 'Completed'
-                                ? 'Cylinder 合格'
-                                : cylStatus === 'Defect'
-                                  ? 'Cylinder 缺失'
-                                  : 'Cylinder 未開始'}
-                            </span>
-                          )
-                        )}
-                        {String(item.tuNo || '').toUpperCase().includes('/NIST/') && (
-                          <span className="font-sans text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 font-semibold">
-                            NIST
-                          </span>
-                        )}
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                        {item.nistNo &&
+                      {(item.isFullTest ||
+                        (item.isCylinderTest && cylStatus) ||
+                        String(item.tuNo || '').toUpperCase().includes('/NIST/') ||
+                        (item.nistNo &&
                           normalizeTestPointKey(item.nistNo) !==
-                            normalizeTestPointKey(item.tuNo) && (
-                            <span className="text-[10px] font-normal text-slate-500">
-                              NIST: {item.nistNo}
+                            normalizeTestPointKey(item.tuNo))) && (
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
+                          {item.isFullTest && (
+                            <span className="font-sans text-[10px] px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-800 border border-violet-300 font-bold">
+                              Full
                             </span>
                           )}
-                        {testSummary && testSummary.tested > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenTestModal(item)}
-                            className={`font-sans text-[10px] px-1.5 py-0.5 rounded border font-semibold transition ${
-                              testSummary.failed > 0
-                                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                                : testSummary.passed === testSummary.total && testSummary.total > 0
-                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                                  : 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100'
-                            }`}
-                          >
-                            {testSummary.failed > 0
-                              ? `${testSummary.failed} 項不合格`
-                              : testSummary.passed === testSummary.total && testSummary.total > 0
-                                ? `${testSummary.passed}/${testSummary.total} 合格`
-                                : `${testSummary.tested}/${testSummary.total} 已測`}
-                          </button>
-                        )}
-                      </div>
+                          {item.isCylinderTest && cylStatus && (
+                            canInspect ? (
+                              <button
+                                type="button"
+                                onClick={() => onOpenTestModal(item)}
+                                title={
+                                  cylStatus === 'Completed'
+                                    ? 'Cylinder 已合格完成'
+                                    : cylStatus === 'Defect'
+                                      ? 'Cylinder 有缺失'
+                                      : 'Cylinder 未開始'
+                                }
+                                className={`font-sans text-[10px] px-1.5 py-0.5 rounded-full border font-bold transition ${
+                                  cylStatus === 'Completed'
+                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200/70'
+                                    : cylStatus === 'Defect'
+                                      ? 'bg-rose-100 text-rose-800 border-rose-300 hover:bg-rose-200/70'
+                                      : 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200/70'
+                                }`}
+                              >
+                                Cylinder
+                              </button>
+                            ) : (
+                              <span
+                                className={`font-sans text-[10px] px-1.5 py-0.5 rounded-full border font-bold ${
+                                  cylStatus === 'Completed'
+                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                    : cylStatus === 'Defect'
+                                      ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                      : 'bg-amber-100 text-amber-800 border-amber-300'
+                                }`}
+                              >
+                                Cylinder
+                              </span>
+                            )
+                          )}
+                          {String(item.tuNo || '').toUpperCase().includes('/NIST/') && (
+                            <span className="font-sans text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 font-semibold">
+                              NIST
+                            </span>
+                          )}
+                          {item.nistNo &&
+                            normalizeTestPointKey(item.nistNo) !==
+                              normalizeTestPointKey(item.tuNo) && (
+                              <span className="text-[10px] font-normal text-slate-500">
+                                NIST: {item.nistNo}
+                              </span>
+                            )}
+                        </div>
+                      )}
                     </td>
 
                     <td className="px-2 py-2.5 whitespace-nowrap">
@@ -338,23 +320,44 @@ export function GroupTable({
                     </td>
 
                     <td className="px-2 py-2.5 whitespace-nowrap">
-                      {canInspect ? (
-                        <select
-                          value={item.status}
-                          onChange={(e) => onStatusChange(item.id, e.target.value as QcStatus)}
-                          className={`text-xs font-semibold px-2 py-1 rounded-lg border outline-none cursor-pointer ${statusCfg.badgeBg} ${statusCfg.border}`}
-                        >
-                          <option value="Pending">未開始</option>
-                          <option value="Completed">已合格完成</option>
-                          <option value="Defect">有缺失/需跟進</option>
-                        </select>
-                      ) : (
-                        <span
-                          className={`inline-block text-xs font-semibold px-2 py-1 rounded-lg border ${statusCfg.badgeBg} ${statusCfg.border}`}
-                        >
-                          {statusCfg.label}
-                        </span>
-                      )}
+                      <div className="flex flex-col items-start gap-1">
+                        {canInspect ? (
+                          <select
+                            value={item.status}
+                            onChange={(e) => onStatusChange(item.id, e.target.value as QcStatus)}
+                            className={`text-xs font-semibold px-2 py-1 rounded-lg border outline-none cursor-pointer ${statusCfg.badgeBg} ${statusCfg.border}`}
+                          >
+                            <option value="Pending">未開始</option>
+                            <option value="Completed">已合格完成</option>
+                            <option value="Defect">有缺失/需跟進</option>
+                          </select>
+                        ) : (
+                          <span
+                            className={`inline-block text-xs font-semibold px-2 py-1 rounded-lg border ${statusCfg.badgeBg} ${statusCfg.border}`}
+                          >
+                            {statusCfg.label}
+                          </span>
+                        )}
+                        {testSummary && testSummary.tested > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenTestModal(item)}
+                            className={`font-sans text-[10px] px-1.5 py-0.5 rounded border font-semibold transition ${
+                              testSummary.failed > 0
+                                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                                : testSummary.passed === testSummary.total && testSummary.total > 0
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                  : 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100'
+                            }`}
+                          >
+                            {testSummary.failed > 0
+                              ? `${testSummary.failed} 項不合格`
+                              : testSummary.passed === testSummary.total && testSummary.total > 0
+                                ? `${testSummary.passed}/${testSummary.total} 合格`
+                                : `${testSummary.tested}/${testSummary.total} 已測`}
+                          </button>
+                        )}
+                      </div>
                     </td>
 
                     {/* Target Date & Schedule Status */}
@@ -446,31 +449,33 @@ export function GroupTable({
 
                     <td className="px-2 py-2.5 whitespace-nowrap">
                       <div className="space-y-1">
-                        {canViewInspectorName ? (
-                          item.inspectedBy || inspectedTime ? (
-                            <div className="leading-tight">
-                              <div className="font-semibold text-slate-700">
-                                {item.inspectedBy || '—'}
-                              </div>
-                              {inspectedTime && (
-                                <div className="text-[10px] text-slate-400 font-mono">
-                                  {inspectedTime}
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-slate-400">—</span>
-                          )
-                        ) : inspectedTime ? (
-                          <span className="text-[11px] text-slate-600 font-mono">
-                            {inspectedTime}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
-
-                        {hasCylMetaToShow && cylMeta && (
+                        <div className="flex items-start justify-between gap-1">
                           <div>
+                            {canViewInspectorName ? (
+                              item.inspectedBy || inspectedTime ? (
+                                <div className="leading-tight">
+                                  <div className="font-semibold text-slate-700">
+                                    {item.inspectedBy || '—'}
+                                  </div>
+                                  {inspectedTime && (
+                                    <div className="text-[10px] text-slate-400 font-mono">
+                                      {inspectedTime}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )
+                            ) : inspectedTime ? (
+                              <span className="text-[11px] text-slate-600 font-mono">
+                                {inspectedTime}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </div>
+
+                          {hasCylMetaToShow && cylMeta && (
                             <button
                               type="button"
                               onClick={() =>
@@ -479,34 +484,35 @@ export function GroupTable({
                                   [item.id]: !prev[item.id],
                                 }))
                               }
-                              className="inline-flex items-center space-x-0.5 text-[10px] font-semibold text-amber-700 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded px-1.5 py-0.5 transition"
+                              title="Cylinder 檢驗紀錄"
+                              aria-label="Cylinder 檢驗紀錄"
+                              className="p-0.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded transition shrink-0"
                             >
                               {isCylMetaExpanded ? (
-                                <ChevronDown className="w-3 h-3" />
+                                <ChevronDown className="w-3.5 h-3.5" />
                               ) : (
-                                <ChevronRight className="w-3 h-3" />
+                                <ChevronRight className="w-3.5 h-3.5" />
                               )}
-                              <span>Cylinder</span>
                             </button>
+                          )}
+                        </div>
 
-                            {isCylMetaExpanded && (
-                              <div className="mt-1 pl-2 border-l-2 border-amber-300 leading-tight">
-                                {canViewInspectorName ? (
-                                  <>
-                                    <div className="font-semibold text-amber-900 text-[11px]">
-                                      {cylMeta.inspectedBy || '—'}
-                                    </div>
-                                    {cylInspectedTime && (
-                                      <div className="text-[10px] text-slate-500 font-mono">
-                                        {cylInspectedTime}
-                                      </div>
-                                    )}
-                                  </>
-                                ) : (
-                                  <div className="text-[10px] text-slate-600 font-mono">
-                                    {cylInspectedTime || '—'}
+                        {hasCylMetaToShow && cylMeta && isCylMetaExpanded && (
+                          <div className="pl-2 border-l-2 border-amber-300 leading-tight">
+                            {canViewInspectorName ? (
+                              <>
+                                <div className="font-semibold text-amber-900 text-[11px]">
+                                  {cylMeta.inspectedBy || '—'}
+                                </div>
+                                {cylInspectedTime && (
+                                  <div className="text-[10px] text-slate-500 font-mono">
+                                    {cylInspectedTime}
                                   </div>
                                 )}
+                              </>
+                            ) : (
+                              <div className="text-[10px] text-slate-600 font-mono">
+                                {cylInspectedTime || '—'}
                               </div>
                             )}
                           </div>

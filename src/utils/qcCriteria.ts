@@ -1050,6 +1050,76 @@ const formatCriteriaEntries = (
 };
 
 /**
+ * Builds passing detail testResults for a VAC item when batch-marked as Completed.
+ * Returns undefined for non-VAC items or if no applicable pass_fail/text criteria exist.
+ */
+export const buildVacPassTestResults = (
+  item: Pick<TuItem, 'gasType' | 'isFullTest' | 'testResults'>,
+  criteriaByGas: QcTestCriteriaByGas,
+): QcTestResultsMap | undefined => {
+  if (String(item.gasType || '').trim().toUpperCase() !== 'VAC') return undefined;
+  const applicable = getApplicableCriteria(criteriaByGas, item.gasType, Boolean(item.isFullTest));
+  const next: QcTestResultsMap = { ...(item.testResults || {}) };
+  let touched = false;
+
+  for (const c of applicable) {
+    if (c.inputType === 'pass_fail') {
+      next[c.id] = { ...(next[c.id] || {}), value: 'pass' };
+      touched = true;
+    } else if (c.inputType === 'text') {
+      next[c.id] = {
+        ...(next[c.id] || {}),
+        value: next[c.id]?.value || '合格',
+        verdict: 'pass',
+      };
+      touched = true;
+    }
+  }
+
+  return touched ? next : undefined;
+};
+
+/**
+ * Builds passing Cylinder Test results for a VAC item (if custom VAC cylinder criteria are configured).
+ */
+export const buildVacPassCylinderResults = (
+  item: Pick<TuItem, 'gasType' | 'isCylinderTest' | 'cylinderTestResults'>,
+  criteriaByGas: QcTestCriteriaByGas,
+  stamp: { inspectedBy: string; inspectedAt: string },
+): QcTestResultsMap | undefined => {
+  if (!item.isCylinderTest || String(item.gasType || '').trim().toUpperCase() !== 'VAC') {
+    return undefined;
+  }
+  const applicable = getCylinderCriteria(criteriaByGas, item.gasType);
+  if (applicable.length === 0) return undefined;
+  const next: QcTestResultsMap = { ...(item.cylinderTestResults || {}) };
+  let touched = false;
+
+  for (const c of applicable) {
+    if (c.inputType === 'pass_fail') {
+      next[c.id] = {
+        ...(next[c.id] || {}),
+        value: 'pass',
+        inspectedBy: stamp.inspectedBy,
+        inspectedAt: stamp.inspectedAt,
+      };
+      touched = true;
+    } else if (c.inputType === 'text') {
+      next[c.id] = {
+        ...(next[c.id] || {}),
+        value: next[c.id]?.value || '合格',
+        verdict: 'pass',
+        inspectedBy: stamp.inspectedBy,
+        inspectedAt: stamp.inspectedAt,
+      };
+      touched = true;
+    }
+  }
+
+  return touched ? next : undefined;
+};
+
+/**
  * Formats recorded formal test results for CSV export and change logs.
  */
 export const formatTestResultsSummary = (
