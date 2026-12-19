@@ -7,6 +7,7 @@ import {
 } from '../utils/hkHolidays';
 import {
   collectStaffCalendarMonthKeys,
+  computeFrontlineImpact,
   computeHistoricalWorkDaysMap,
   formatScheduleAsShareText,
   generateFairSchedule,
@@ -416,5 +417,76 @@ describe('rosterScheduler', () => {
 
     const parsed = parseDutyRosterGrid(grid, { referenceMonth: '2026-12', dateOrder: 'DM' });
     expect(parsed.rows.map((r) => r.name)).toEqual(['小明', '小華']);
+  });
+
+  it('parses Section column and computes frontline blank duty impact before/after GT with per-section thresholds', () => {
+    const grid: string[][] = [
+      ['CUID', 'Section', 'Name', '1/12', '2/12', '3/12'],
+      ['C001', 'Sec A', 'Alice', '', 'AL', ''],
+      ['C002', 'Sec A', 'Bob', '', '', 'OFF'],
+      ['C003', 'Sec B', 'Charlie', '', '', ''],
+      ['C004', 'Admin', 'Dave', '', '', ''], // Excluded from frontline roster
+    ];
+
+    const parsed = parseDutyRosterGrid(grid, { referenceMonth: '2026-12', dateOrder: 'DM' });
+    expect(parsed.rows.map((r) => [r.name, r.section])).toEqual([
+      ['Alice', 'Sec A'],
+      ['Bob', 'Sec A'],
+      ['Charlie', 'Sec B'],
+      ['Dave', 'Admin'],
+    ]);
+
+    // Pre-schedule mode (no draftDays)
+    const preImpact = computeFrontlineImpact({
+      dates: parsed.dates,
+      rows: parsed.rows,
+      frontlineStaff: ['Alice', 'Bob', 'Charlie'],
+      overallThreshold: 2,
+      sectionThresholds: { 'Sec A': 1, 'Sec B': 1 },
+    });
+    expect(preImpact.sections).toEqual(['Sec A', 'Sec B']);
+    expect(preImpact.days[0].overall.blankBeforeGt).toBe(3);
+    expect(preImpact.days[0].overall.blankAfterGt).toBe(3);
+    expect(preImpact.days[1].bySection['Sec A'].blankAfterGt).toBe(1);
+    expect(preImpact.days[1].bySection['Sec A'].alertLevel).toBe('warn');
+
+    // Post-schedule mode:
+    // Day 1: Alice (Sec A, blank) + Dave (non-frontline, blank) assigned GT -> only Alice deducted from frontline
+    // Day 2: Alice (Sec A, AL - NOT blank!) + Bob (Sec A, blank) assigned GT -> only Bob deducted -> Sec A remaining = 0 (critical)
+    const postImpact = computeFrontlineImpact({
+      dates: parsed.dates,
+      rows: parsed.rows,
+      frontlineStaff: ['Alice', 'Bob', 'Charlie'],
+      draftDays: [
+        { date: '2026-12-01', required: 2, assigned: ['Alice', 'Dave'] },
+        { date: '2026-12-02', required: 2, assigned: ['Alice', 'Bob'] },
+        { date: '2026-12-03', required: 0, assigned: [] }, // Skipped day
+      ],
+      overallThreshold: 2,
+      sectionThresholds: { 'Sec A': 1, 'Sec B': 1 },
+    });
+
+    // Day 1: overall 3 -> 2 (warn), Sec A 2 -> 1 (warn), Sec B 1 -> 1 (warn)
+    expect(postImpact.days[0].overall.blankBeforeGt).toBe(3);
+    expect(postImpact.days[0].overall.gtDrawn).toBe(1);
+    expect(postImpact.days[0].overall.blankAfterGt).toBe(2);
+    expect(postImpact.days[0].overall.alertLevel).toBe('warn');
+    expect(postImpact.days[0].bySection['Sec A'].blankAfterGt).toBe(1);
+
+    // Day 2: overall 2 -> 1 (critical), Sec A 1 -> 0 (critical) because Alice was AL not blank
+    expect(postImpact.days[1].overall.blankBeforeGt).toBe(2);
+    expect(postImpact.days[1].overall.gtDrawn).toBe(1);
+    expect(postImpact.days[1].overall.blankAfterGt).toBe(1);
+    expect(postImpact.days[1].overall.alertLevel).toBe('critical');
+    expect(postImpact.days[1].bySection['Sec A'].blankBeforeGt).toBe(1);
+    expect(postImpact.days[1].bySection['Sec A'].gtDrawn).toBe(1);
+    expect(postImpact.days[1].bySection['Sec A'].blankAfterGt).toBe(0);
+    expect(postImpact.days[1].bySection['Sec A'].alertLevel).toBe('critical');
+
+    // Day 3: skipped -> no alert
+    expect(postImpact.days[2].isSkipped).toBe(true);
+    expect(postImpact.days[2].hasAlert).toBe(false);
+    expect(postImpact.impactedDayCount).toBe(2);
+    expect(postImpact.minOverallAfterGt).toEqual({ date: '2026-12-02', value: 1 });
   });
 });

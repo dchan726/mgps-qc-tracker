@@ -15,6 +15,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  ShieldAlert,
   Sparkles,
   Trash2,
   Upload,
@@ -43,6 +44,7 @@ import {
 } from '../../utils/hkHolidays';
 import {
   computeFairnessSummary,
+  computeFrontlineImpact,
   computeHistoricalWorkDaysMap,
   formatDateWithWeekday,
   formatScheduleAsShareText,
@@ -52,7 +54,9 @@ import {
   inferYearMonthFromSheetName,
   isWeekendDate,
   parseDutyRosterText,
+  type FrontlineImpactDay,
 } from '../../utils/rosterScheduler';
+import { FrontlineImpactView } from './FrontlineImpactView';
 import { ScheduleCalendarView } from './ScheduleCalendarView';
 import { StaffDutyCalendarView } from './StaffDutyCalendarView';
 
@@ -81,10 +85,13 @@ interface StoredRosterPrefs {
   skipWeekends?: boolean;
   skipRedDays?: boolean;
   ignoreAvailabilityCount?: boolean;
-  scheduleViewMode?: 'list' | 'calendar' | 'staff';
+  scheduleViewMode?: 'list' | 'calendar' | 'staff' | 'impact';
   defaultDailyRequired?: number;
   googleSheetName?: string;
   googleSheetRange?: string;
+  frontlineStaff?: string[];
+  frontlineOverallMin?: number;
+  frontlineSectionMins?: Record<string, number>;
 }
 
 const ROSTER_PREFS_VERSION = 2;
@@ -176,11 +183,21 @@ export function RosterTab({
   const [ignoreAvailabilityCount, setIgnoreAvailabilityCount] = useState<boolean>(
     initialPrefs.ignoreAvailabilityCount ?? true,
   );
-  const [scheduleViewMode, setScheduleViewMode] = useState<'list' | 'calendar' | 'staff'>(
-    initialPrefs.scheduleViewMode || 'list',
-  );
+  const [scheduleViewMode, setScheduleViewMode] = useState<
+    'list' | 'calendar' | 'staff' | 'impact'
+  >(initialPrefs.scheduleViewMode || 'list');
   const [showAvailableCodes, setShowAvailableCodes] = useState(false);
   const [selectedDutyStaff, setSelectedDutyStaff] = useState('');
+  const [frontlineStaff, setFrontlineStaff] = useState<string[]>(
+    initialPrefs.frontlineStaff || [],
+  );
+  const [frontlineOverallMin, setFrontlineOverallMin] = useState<number>(
+    initialPrefs.frontlineOverallMin ?? 2,
+  );
+  const [frontlineSectionMins, setFrontlineSectionMins] = useState<Record<string, number>>(
+    initialPrefs.frontlineSectionMins || {},
+  );
+  const [showPreScheduleImpact, setShowPreScheduleImpact] = useState(false);
   const [holidayVersion, setHolidayVersion] = useState(0);
   const [isSyncingHolidays, setIsSyncingHolidays] = useState(false);
 
@@ -407,6 +424,11 @@ export function RosterTab({
       setSelectedStaff(parsedNames);
     }
 
+    const savedValidFrontline = (prefs.frontlineStaff || []).filter((n) =>
+      parsedNames.includes(n),
+    );
+    setFrontlineStaff(savedValidFrontline.length > 0 ? savedValidFrontline : parsedNames);
+
     setStartDate(parsed.dates[0]);
     setEndDate(parsed.dates[parsed.dates.length - 1]);
     setScheduleTitle(`${parsed.dates[0]} ~ ${parsed.dates[parsed.dates.length - 1]}`);
@@ -431,6 +453,9 @@ export function RosterTab({
       defaultDailyRequired,
       googleSheetName: selectedSheetName,
       googleSheetRange,
+      frontlineStaff,
+      frontlineOverallMin,
+      frontlineSectionMins,
     });
   }, [
     availableCodes,
@@ -447,6 +472,9 @@ export function RosterTab({
     defaultDailyRequired,
     selectedSheetName,
     googleSheetRange,
+    frontlineStaff,
+    frontlineOverallMin,
+    frontlineSectionMins,
   ]);
 
   const historicalDaysMap = useMemo(
@@ -510,6 +538,43 @@ export function RosterTab({
     draftDays.forEach((day) => day.assigned.forEach(add));
     return list;
   }, [participatingStaff, draftDays]);
+
+  const frontlineTargetDates = useMemo(
+    () => (draftDays.length > 0 ? draftDays.map((d) => d.date) : rangedDates),
+    [draftDays, rangedDates],
+  );
+
+  const frontlineSummary = useMemo(
+    () =>
+      computeFrontlineImpact({
+        dates: frontlineTargetDates,
+        rows: parsed.rows,
+        frontlineStaff,
+        draftDays,
+        overallThreshold: frontlineOverallMin,
+        sectionThresholds: frontlineSectionMins,
+      }),
+    [
+      frontlineTargetDates,
+      parsed.rows,
+      frontlineStaff,
+      draftDays,
+      frontlineOverallMin,
+      frontlineSectionMins,
+    ],
+  );
+
+  const frontlineByDate = useMemo(() => {
+    const map: Record<string, FrontlineImpactDay> = {};
+    frontlineSummary.days.forEach((d) => {
+      map[d.date] = d;
+    });
+    return map;
+  }, [frontlineSummary.days]);
+
+  const handleChangeSectionThreshold = (section: string, val: number) => {
+    setFrontlineSectionMins((prev) => ({ ...prev, [section]: val }));
+  };
 
   const availDaysCountMap = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -1452,6 +1517,58 @@ export function RosterTab({
         </div>
       )}
 
+      {/* Pre-schedule Frontline Blank Duty Preview */}
+      {parsed.dates.length > 0 && parsed.rows.length > 0 && draftDays.length === 0 && (
+        <div className="bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowPreScheduleImpact((v) => !v)}
+            className="w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 hover:bg-slate-50 transition"
+          >
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              <span className="font-bold text-slate-800 text-sm inline-flex items-center space-x-1.5">
+                <ShieldAlert className="w-4 h-4 text-sky-600" />
+                <span>前線空白人力分析</span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold">
+                前線 {frontlineSummary.totalFrontlineStaff} 人
+              </span>
+              {frontlineSummary.minOverallAfterGt && (
+                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-mono font-semibold">
+                  最低 {frontlineSummary.minOverallAfterGt.value} 人
+                </span>
+              )}
+              {frontlineSummary.alertDayCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 font-semibold">
+                  警戒 {frontlineSummary.alertDayCount} 天
+                </span>
+              )}
+            </div>
+            {showPreScheduleImpact ? (
+              <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+            )}
+          </button>
+
+          {showPreScheduleImpact && (
+            <div className="px-5 pb-5 pt-2 border-t border-slate-100">
+              <FrontlineImpactView
+                rows={parsed.rows}
+                frontlineStaff={frontlineStaff}
+                onChangeFrontlineStaff={setFrontlineStaff}
+                overallThreshold={frontlineOverallMin}
+                onChangeOverallThreshold={setFrontlineOverallMin}
+                sectionThresholds={frontlineSectionMins}
+                onChangeSectionThreshold={handleChangeSectionThreshold}
+                summary={frontlineSummary}
+                hasSchedule={false}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Step 3: Interactive Schedule Table + Fairness Summary */}
       {draftDays.length > 0 && (
         <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-5 space-y-4">
@@ -1502,6 +1619,23 @@ export function RosterTab({
                 >
                   <User className="w-3.5 h-3.5" />
                   <span>同事 Duty</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScheduleViewMode('impact')}
+                  className={`flex items-center space-x-1 px-2.5 py-1 rounded-md font-semibold transition ${
+                    scheduleViewMode === 'impact'
+                      ? 'bg-white text-rose-700 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span>前線影響</span>
+                  {parsed.rows.length > 0 && frontlineSummary.alertDayCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-700 text-[10px] font-mono font-bold">
+                      {frontlineSummary.alertDayCount}
+                    </span>
+                  )}
                 </button>
               </div>
             </div>
@@ -1566,8 +1700,22 @@ export function RosterTab({
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            {/* Daily Schedule Editor (List, Calendar, or Staff Duty) */}
-            {scheduleViewMode === 'calendar' ? (
+            {/* Daily Schedule Editor (List, Calendar, Staff Duty, or Frontline Impact) */}
+            {scheduleViewMode === 'impact' ? (
+              <div className="lg:col-span-3">
+                <FrontlineImpactView
+                  rows={parsed.rows}
+                  frontlineStaff={frontlineStaff}
+                  onChangeFrontlineStaff={setFrontlineStaff}
+                  overallThreshold={frontlineOverallMin}
+                  onChangeOverallThreshold={setFrontlineOverallMin}
+                  sectionThresholds={frontlineSectionMins}
+                  onChangeSectionThreshold={handleChangeSectionThreshold}
+                  summary={frontlineSummary}
+                  hasSchedule={true}
+                />
+              </div>
+            ) : scheduleViewMode === 'calendar' ? (
               <div className="lg:col-span-2">
                 <ScheduleCalendarView
                   days={draftDays}
@@ -1575,6 +1723,7 @@ export function RosterTab({
                   participatingStaff={participatingStaff}
                   availabilityMatrix={availabilityMatrix}
                   defaultDailyRequired={defaultDailyRequired}
+                  frontlineByDate={parsed.rows.length > 0 ? frontlineByDate : undefined}
                   onUpdateDay={updateDay}
                 />
               </div>
@@ -1598,6 +1747,9 @@ export function RosterTab({
                     <th className="px-3 py-2.5 whitespace-nowrap">日期</th>
                     <th className="px-2 py-2.5 whitespace-nowrap text-center">需求人數</th>
                     <th className="px-2 py-2.5 whitespace-nowrap">當日可出勤</th>
+                    {parsed.rows.length > 0 && frontlineStaff.length > 0 && (
+                      <th className="px-2 py-2.5 whitespace-nowrap text-center">前線剩餘</th>
+                    )}
                     <th className="px-3 py-2.5">指派 QC</th>
                     <th className="px-2 py-2.5 text-center whitespace-nowrap">鎖定</th>
                   </tr>
@@ -1698,6 +1850,50 @@ export function RosterTab({
                           )}
                         </td>
 
+                        {parsed.rows.length > 0 && frontlineStaff.length > 0 && (() => {
+                          const fDay = frontlineByDate[day.date];
+                          if (!fDay) {
+                            return (
+                              <td className="px-2 py-2 whitespace-nowrap text-center text-slate-400">
+                                —
+                              </td>
+                            );
+                          }
+                          const tooltip = [
+                            `整體前線 ${fDay.overall.blankBeforeGt}→${fDay.overall.blankAfterGt}`,
+                            ...Object.entries(fDay.bySection).map(
+                              ([sec, s]) => `${sec} ${s.blankBeforeGt}→${s.blankAfterGt}`,
+                            ),
+                          ].join(' | ');
+                          return (
+                            <td className="px-2 py-2 whitespace-nowrap text-center">
+                              {day.required === 0 ? (
+                                <span
+                                  title={tooltip}
+                                  className="font-mono text-[11px] text-slate-400"
+                                >
+                                  {fDay.overall.blankBeforeGt}
+                                </span>
+                              ) : (
+                                <span
+                                  title={tooltip}
+                                  className={`inline-flex items-center px-1.5 py-0.5 rounded border font-mono text-[11px] font-bold ${
+                                    fDay.hasAlert || fDay.overall.alertLevel === 'critical'
+                                      ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                      : fDay.overall.alertLevel === 'warn'
+                                        ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                        : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  }`}
+                                >
+                                  {fDay.overall.gtDrawn > 0
+                                    ? `${fDay.overall.blankBeforeGt}→${fDay.overall.blankAfterGt}`
+                                    : fDay.overall.blankAfterGt}
+                                </span>
+                              )}
+                            </td>
+                          );
+                        })()}
+
                         <td className="px-3 py-2">
                           {day.required === 0 ? (
                             <span className="text-[11px] text-slate-400">跳過</span>
@@ -1794,6 +1990,7 @@ export function RosterTab({
             )}
 
             {/* Live Fairness Summary */}
+            {scheduleViewMode !== 'impact' && (
             <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-3 h-fit">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-slate-800 text-xs flex items-center space-x-1.5">
@@ -1864,6 +2061,7 @@ export function RosterTab({
                 </table>
               </div>
             </div>
+            )}
           </div>
         </div>
       )}

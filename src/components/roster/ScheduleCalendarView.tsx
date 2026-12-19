@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Lock, LockOpen, Plus, X } from 'lucide-react';
 import type { SavedQcScheduleDay } from '../../types/qc';
 import { getHkPublicHolidayName, isHkRedDay } from '../../utils/hkHolidays';
-import { isWeekendDate } from '../../utils/rosterScheduler';
+import { isWeekendDate, type FrontlineImpactDay } from '../../utils/rosterScheduler';
 
 interface ScheduleCalendarViewProps {
   days: SavedQcScheduleDay[];
@@ -11,6 +11,7 @@ interface ScheduleCalendarViewProps {
   participatingStaff?: string[];
   availabilityMatrix?: Record<string, Record<string, boolean>>;
   defaultDailyRequired?: number;
+  frontlineByDate?: Record<string, FrontlineImpactDay>;
   onUpdateDay?: (date: string, updater: (day: SavedQcScheduleDay) => SavedQcScheduleDay) => void;
 }
 
@@ -60,6 +61,7 @@ export function ScheduleCalendarView({
   participatingStaff = [],
   availabilityMatrix = {},
   defaultDailyRequired = 1,
+  frontlineByDate,
   onUpdateDay,
 }: ScheduleCalendarViewProps) {
   const dayMap = useMemo(() => new Map(days.map((d) => [d.date, d])), [days]);
@@ -146,6 +148,15 @@ export function ScheduleCalendarView({
               const isShortfall = !isSkipped && day.assigned.length < day.required;
               const isMine =
                 !editable && Boolean(activeInspector) && day.assigned.includes(activeInspector);
+              const frontlineDay = editable ? frontlineByDate?.[day.date] : undefined;
+              const frontlineTooltip = frontlineDay
+                ? [
+                    `整體前線 ${frontlineDay.overall.blankBeforeGt}→${frontlineDay.overall.blankAfterGt}`,
+                    ...Object.entries(frontlineDay.bySection).map(
+                      ([sec, s]) => `${sec} ${s.blankBeforeGt}→${s.blankAfterGt}`,
+                    ),
+                  ].join(' | ')
+                : undefined;
 
               const availToday = editable
                 ? participatingStaff.filter((s) => Boolean(availabilityMatrix[s]?.[day.date]))
@@ -302,6 +313,22 @@ export function ScheduleCalendarView({
                         {isShortfall && (
                           <span className="text-[9px] font-semibold text-rose-600">
                             缺 {day.required - day.assigned.length} 人
+                          </span>
+                        )}
+
+                        {frontlineDay && frontlineDay.overall.totalStaff > 0 && (
+                          <span
+                            title={frontlineTooltip}
+                            className={`inline-flex items-center self-start px-1 py-0.2 rounded border text-[9px] font-mono font-semibold ${
+                              frontlineDay.hasAlert ||
+                              frontlineDay.overall.alertLevel === 'critical'
+                                ? 'bg-rose-100 text-rose-700 border-rose-200'
+                                : frontlineDay.overall.alertLevel === 'warn'
+                                  ? 'bg-amber-100 text-amber-800 border-amber-200'
+                                  : 'bg-slate-100 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            前線 {frontlineDay.overall.blankAfterGt}
                           </span>
                         )}
 

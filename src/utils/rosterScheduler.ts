@@ -10,7 +10,42 @@ import { toLocalDateKey } from './schedule';
 
 export interface ParsedDutyRow {
   name: string;
+  section?: string;
   cells: Record<string, string>; // date (YYYY-MM-DD) -> raw trimmed cell value
+}
+
+export type FrontlineAlertLevel = 'ok' | 'warn' | 'critical';
+
+export interface FrontlinePoolStat {
+  totalStaff: number;
+  blankBeforeGt: number;
+  gtDrawn: number;
+  blankAfterGt: number;
+  gtAssignedInPool: number;
+  blankRemainingNames: string[];
+  gtDrawnNames: string[];
+  alertLevel: FrontlineAlertLevel;
+}
+
+export interface FrontlineImpactDay {
+  date: string;
+  isScheduled: boolean;
+  isSkipped: boolean;
+  totalGtAssigned: number;
+  overall: FrontlinePoolStat;
+  bySection: Record<string, FrontlinePoolStat>;
+  hasAlert: boolean;
+}
+
+export interface FrontlineImpactSummary {
+  sections: string[];
+  totalFrontlineStaff: number;
+  sectionStaffCounts: Record<string, number>;
+  days: FrontlineImpactDay[];
+  minOverallAfterGt: { date: string; value: number } | null;
+  sectionMinAfterGt: Record<string, { date: string; value: number } | null>;
+  alertDayCount: number;
+  impactedDayCount: number;
 }
 
 export interface ParsedDutyRoster {
@@ -97,6 +132,11 @@ const NAME_HEADER_REGEX =
 
 const ID_HEADER_REGEX =
   /^(?:cuid|id|staff\s*id|emp(?:loyee)?\s*id|no\.?|#|編號|員工編號)$/i;
+
+const SECTION_HEADER_REGEX =
+  /^(?:section|sec\.?|dept\.?|department|team|unit|組別|分組|部門)$/i;
+
+export const UNASSIGNED_SECTION_LABEL = '未分組';
 
 const PURE_NUMBER_REGEX = /^\d+(?:\.\d+)?$/;
 
@@ -355,10 +395,11 @@ const detectStaffNameColIdx = (
   let bestCol = 0;
   let bestScore = -1;
   for (let c = 0; c < firstDateCol; c++) {
-    const isIdCol = headerRowsToCheck.some((rIdx) =>
-      ID_HEADER_REGEX.test(String(grid[rIdx]?.[c] || '').trim()),
-    );
-    if (isIdCol && firstDateCol > 1) continue;
+    const isMetaCol = headerRowsToCheck.some((rIdx) => {
+      const h = String(grid[rIdx]?.[c] || '').trim();
+      return ID_HEADER_REGEX.test(h) || SECTION_HEADER_REGEX.test(h);
+    });
+    if (isMetaCol && firstDateCol > 1) continue;
 
     const uniqueValues = new Set<string>();
     for (let r = headerRowIdx + 1; r < grid.length; r++) {
@@ -375,6 +416,32 @@ const detectStaffNameColIdx = (
   }
 
   return bestCol;
+};
+
+const detectSectionColIdx = (
+  grid: string[][],
+  headerRowIdx: number,
+  firstDateCol: number,
+  nameColIdx: number,
+): number => {
+  if (firstDateCol <= 1) return -1;
+  const headerRowsToCheck =
+    headerRowIdx >= 2
+      ? [headerRowIdx, headerRowIdx - 1, headerRowIdx - 2]
+      : headerRowIdx === 1
+        ? [1, 0]
+        : [0];
+  for (const rIdx of headerRowsToCheck) {
+    const row = grid[rIdx] || [];
+    for (let c = 0; c < firstDateCol; c++) {
+      if (c === nameColIdx) continue;
+      const val = String(row[c] || '').trim();
+      if (val && SECTION_HEADER_REGEX.test(val)) {
+        return c;
+      }
+    }
+  }
+  return -1;
 };
 
 /**
@@ -450,6 +517,7 @@ export const parseDutyRosterGrid = (
 
   const firstDateCol = Math.min(...uniqueDateCols.map((c) => c.colIdx));
   const nameColIdx = detectStaffNameColIdx(grid, headerRowIdx, firstDateCol);
+  const sectionColIdx = detectSectionColIdx(grid, headerRowIdx, firstDateCol, nameColIdx);
 
   // When staff names sit to the right of Column A (e.g. Column A is CUID / staff ID),
   // exclude noise rows whose Column A (CUID) is empty.
@@ -502,7 +570,8 @@ export const parseDutyRosterGrid = (
       codeSet.add(val);
     });
 
-    rows.push({ name, cells });
+    const section = sectionColIdx >= 0 ? String(line[sectionColIdx] || '').trim() : '';
+    rows.push(section ? { name, section, cells } : { name, cells });
   }
 
   const uniqueCodes = Array.from(codeSet).sort((a, b) => {
@@ -1040,4 +1109,183 @@ export const collectStaffCalendarMonthKeys = (
     Object.keys(staffDutyCells).forEach(addDate);
   }
   return Array.from(keys).sort((a, b) => a.localeCompare(b));
+};
+
+export interface ComputeFrontlineImpactInput {
+  dates: string[];
+  rows: ParsedDutyRow[];
+  frontlineStaff: string[];
+  draftDays?: SavedQcScheduleDay[];
+  overallThreshold?: number;
+  sectionThresholds?: Record<string, number>;
+  defaultSectionThreshold?: number;
+}
+
+const evaluateAlertLevel = (
+  remaining: number,
+  threshold: number,
+  gtDrawn: number,
+  isSkipped: boolean,
+): FrontlineAlertLevel => {
+  if (isSkipped) return 'ok';
+  if (threshold > 0) {
+    if (remaining < threshold) return 'critical';
+    if (remaining === threshold) return 'warn';
+    return 'ok';
+  }
+  if (remaining === 0 && gtDrawn > 0) return 'critical';
+  return 'ok';
+};
+
+/**
+ * Computes daily strict-blank duty headcount before/after MGPS Gas Test (GT) assignment,
+ * broken down overall and by Section, to evaluate GT impact on frontline operations.
+ */
+export const computeFrontlineImpact = ({
+  dates,
+  rows,
+  frontlineStaff,
+  draftDays = [],
+  overallThreshold = 2,
+  sectionThresholds = {},
+  defaultSectionThreshold = 1,
+}: ComputeFrontlineImpactInput): FrontlineImpactSummary => {
+  const frontlineSet = new Set(frontlineStaff);
+  const selectedRows = rows.filter((r) => frontlineSet.has(r.name));
+  const draftMap = new Map(draftDays.map((d) => [d.date, d]));
+
+  const hasAnySection = selectedRows.some((r) => Boolean(r.section?.trim()));
+  const getRowSection = (row: ParsedDutyRow): string =>
+    row.section?.trim() || UNASSIGNED_SECTION_LABEL;
+
+  const sections: string[] = [];
+  const sectionStaffCounts: Record<string, number> = {};
+  const rowsBySection: Record<string, ParsedDutyRow[]> = {};
+
+  if (hasAnySection) {
+    selectedRows.forEach((row) => {
+      const sec = getRowSection(row);
+      if (!rowsBySection[sec]) {
+        rowsBySection[sec] = [];
+        sections.push(sec);
+      }
+      rowsBySection[sec].push(row);
+      sectionStaffCounts[sec] = (sectionStaffCounts[sec] || 0) + 1;
+    });
+  }
+
+  const computePoolStat = (
+    poolRows: ParsedDutyRow[],
+    date: string,
+    gtAssignedSet: Set<string>,
+    threshold: number,
+    isSkipped: boolean,
+  ): FrontlinePoolStat => {
+    let blankBeforeGt = 0;
+    let gtDrawn = 0;
+    let gtAssignedInPool = 0;
+    const blankRemainingNames: string[] = [];
+    const gtDrawnNames: string[] = [];
+
+    for (const row of poolRows) {
+      const hasCell = date in row.cells;
+      const isBlank = hasCell && row.cells[date] === '';
+      const isGt = gtAssignedSet.has(row.name);
+      if (isGt) gtAssignedInPool += 1;
+
+      if (isBlank) {
+        blankBeforeGt += 1;
+        if (isGt) {
+          gtDrawn += 1;
+          gtDrawnNames.push(row.name);
+        } else {
+          blankRemainingNames.push(row.name);
+        }
+      }
+    }
+
+    const blankAfterGt = blankBeforeGt - gtDrawn;
+    const alertLevel = evaluateAlertLevel(blankAfterGt, threshold, gtDrawn, isSkipped);
+
+    return {
+      totalStaff: poolRows.length,
+      blankBeforeGt,
+      gtDrawn,
+      blankAfterGt,
+      gtAssignedInPool,
+      blankRemainingNames,
+      gtDrawnNames,
+      alertLevel,
+    };
+  };
+
+  let minOverallAfterGt: { date: string; value: number } | null = null;
+  const sectionMinAfterGt: Record<string, { date: string; value: number } | null> = {};
+  sections.forEach((s) => {
+    sectionMinAfterGt[s] = null;
+  });
+
+  let alertDayCount = 0;
+  let impactedDayCount = 0;
+
+  const days: FrontlineImpactDay[] = dates.map((date) => {
+    const draftDay = draftMap.get(date);
+    const isSkipped = Boolean(draftDay && draftDay.required <= 0);
+    const isScheduled = Boolean(draftDay && draftDay.required > 0);
+    const gtAssignedSet = new Set<string>(isScheduled && draftDay ? draftDay.assigned : []);
+
+    const overall = computePoolStat(
+      selectedRows,
+      date,
+      gtAssignedSet,
+      Math.max(0, overallThreshold),
+      isSkipped,
+    );
+
+    const bySection: Record<string, FrontlinePoolStat> = {};
+    let anySectionAlert = false;
+    sections.forEach((sec) => {
+      const secThreshold =
+        sec in sectionThresholds
+          ? Math.max(0, sectionThresholds[sec])
+          : Math.max(0, defaultSectionThreshold);
+      const stat = computePoolStat(rowsBySection[sec] || [], date, gtAssignedSet, secThreshold, isSkipped);
+      bySection[sec] = stat;
+      if (stat.alertLevel !== 'ok') anySectionAlert = true;
+      if (!isSkipped) {
+        const prev = sectionMinAfterGt[sec];
+        if (!prev || stat.blankAfterGt < prev.value) {
+          sectionMinAfterGt[sec] = { date, value: stat.blankAfterGt };
+        }
+      }
+    });
+
+    const hasAlert = !isSkipped && (overall.alertLevel !== 'ok' || anySectionAlert);
+    if (hasAlert) alertDayCount += 1;
+    if (overall.gtDrawn > 0) impactedDayCount += 1;
+    if (!isSkipped && (!minOverallAfterGt || overall.blankAfterGt < minOverallAfterGt.value)) {
+      minOverallAfterGt = { date, value: overall.blankAfterGt };
+    }
+
+    return {
+      date,
+      isScheduled,
+      isSkipped,
+      totalGtAssigned: gtAssignedSet.size,
+      overall,
+      bySection,
+      hasAlert,
+    };
+  });
+
+  return {
+    sections,
+    totalFrontlineStaff: selectedRows.length,
+    sectionStaffCounts,
+    days,
+    minOverallAfterGt,
+    sectionMinAfterGt,
+    alertDayCount,
+    impactedDayCount,
+  };
 };
