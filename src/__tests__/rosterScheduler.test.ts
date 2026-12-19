@@ -403,4 +403,18 @@ describe('rosterScheduler', () => {
     );
     expect(keys).toEqual(['2026-11', '2026-12', '2027-01']);
   });
+
+  it('excludes noise rows whose Column A (CUID) is empty when CUID column is present', () => {
+    const grid: string[][] = [
+      ['CUID', 'Name', '1/12', '2/12', '3/12'],
+      ['C001', '小明', '', 'AL', ''],
+      ['', 'Team A 備註', '', '', ''],
+      ['C002', '小華', 'OFF', '', ''],
+      ['', 'AL = 年假 / OFF = 休假', '', '', ''],
+      ['CUID', 'Name', '1/12', '2/12', '3/12'],
+    ];
+
+    const parsed = parseDutyRosterGrid(grid, { referenceMonth: '2026-12', dateOrder: 'DM' });
+    expect(parsed.rows.map((r) => r.name)).toEqual(['小明', '小華']);
+  });
 });

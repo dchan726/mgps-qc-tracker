@@ -95,6 +95,9 @@ const SUMMARY_ROW_REGEX = /^(?:total|合計|總計|小計|count|備註|remark|no
 const NAME_HEADER_REGEX =
   /^(?:name|staff\s*name|employee\s*name|姓名|員工姓名|人員姓名|員工|人員|staff|qc|inspector)$/i;
 
+const ID_HEADER_REGEX =
+  /^(?:cuid|id|staff\s*id|emp(?:loyee)?\s*id|no\.?|#|編號|員工編號)$/i;
+
 const PURE_NUMBER_REGEX = /^\d+(?:\.\d+)?$/;
 
 const WEEKDAY_CELL_REGEX =
@@ -352,6 +355,11 @@ const detectStaffNameColIdx = (
   let bestCol = 0;
   let bestScore = -1;
   for (let c = 0; c < firstDateCol; c++) {
+    const isIdCol = headerRowsToCheck.some((rIdx) =>
+      ID_HEADER_REGEX.test(String(grid[rIdx]?.[c] || '').trim()),
+    );
+    if (isIdCol && firstDateCol > 1) continue;
+
     const uniqueValues = new Set<string>();
     for (let r = headerRowIdx + 1; r < grid.length; r++) {
       const val = String(grid[r]?.[c] || '').trim();
@@ -443,6 +451,20 @@ export const parseDutyRosterGrid = (
   const firstDateCol = Math.min(...uniqueDateCols.map((c) => c.colIdx));
   const nameColIdx = detectStaffNameColIdx(grid, headerRowIdx, firstDateCol);
 
+  // When staff names sit to the right of Column A (e.g. Column A is CUID / staff ID),
+  // exclude noise rows whose Column A (CUID) is empty.
+  const headerRowsForColA = headerRowIdx > 0 ? [headerRowIdx, headerRowIdx - 1] : [headerRowIdx];
+  const hasColAIdHeader =
+    nameColIdx > 0 &&
+    headerRowsForColA.some((rIdx) => ID_HEADER_REGEX.test(String(grid[rIdx]?.[0] || '').trim()));
+  const hasAnyColAValue =
+    nameColIdx > 0 &&
+    grid.slice(headerRowIdx + 1).some((line) => {
+      const colA = String(line[0] || '').trim();
+      return Boolean(colA && !SUMMARY_ROW_REGEX.test(colA) && !NON_STAFF_ROW_REGEX.test(colA));
+    });
+  const requireColA = nameColIdx > 0 && (hasColAIdHeader || hasAnyColAValue);
+
   const dates = uniqueDateCols.map((c) => c.date).sort((a, b) => a.localeCompare(b));
   const codeSet = new Set<string>();
   const rows: ParsedDutyRow[] = [];
@@ -450,10 +472,12 @@ export const parseDutyRosterGrid = (
 
   for (let r = headerRowIdx + 1; r < grid.length; r++) {
     const line = grid[r];
+    const colA = String(line[0] || '').trim();
+    if (requireColA && (!colA || ID_HEADER_REGEX.test(colA))) continue;
     const name = String(line[nameColIdx] || '').trim();
     if (!name || NON_STAFF_ROW_REGEX.test(name)) continue;
     // Also skip summary rows whose label sits in column 0 even when nameColIdx > 0
-    if (nameColIdx > 0 && SUMMARY_ROW_REGEX.test(String(line[0] || '').trim())) continue;
+    if (nameColIdx > 0 && SUMMARY_ROW_REGEX.test(colA)) continue;
 
     // Skip weekday sub-header rows (e.g. Mon, Tue, Wed...)
     const dateCells = uniqueDateCols.map((col) => String(line[col.colIdx] || '').trim());
