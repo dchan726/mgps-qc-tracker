@@ -985,3 +985,35 @@ export const sortSavedSchedules = (schedules: SavedQcSchedule[]): SavedQcSchedul
   [...schedules]
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, MAX_QC_SCHEDULES);
+
+export const toggleStaffAssignmentInDay = (
+  day: SavedQcScheduleDay,
+  staffName: string,
+): SavedQcScheduleDay => {
+  if (day.required <= 0) return day;
+  const cleanName = staffName.trim();
+  if (!cleanName) return day;
+  const exists = day.assigned.includes(cleanName);
+  return {
+    ...day,
+    assigned: exists
+      ? day.assigned.filter((p) => p !== cleanName)
+      : [...day.assigned, cleanName],
+  };
+};
+
+export const collectStaffCalendarMonthKeys = (
+  days: SavedQcScheduleDay[],
+  staffDutyCells?: Record<string, string>,
+): string[] => {
+  const keys = new Set<string>();
+  const addDate = (dateStr: string) => {
+    const ym = dateStr.slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(ym)) keys.add(ym);
+  };
+  days.forEach((d) => addDate(d.date));
+  if (staffDutyCells) {
+    Object.keys(staffDutyCells).forEach(addDate);
+  }
+  return Array.from(keys).sort((a, b) => a.localeCompare(b));
+};

@@ -6,6 +6,7 @@ import {
   setHkPublicHolidays,
 } from '../utils/hkHolidays';
 import {
+  collectStaffCalendarMonthKeys,
   computeHistoricalWorkDaysMap,
   formatScheduleAsShareText,
   generateFairSchedule,
@@ -14,6 +15,7 @@ import {
   inferYearMonthFromSheetName,
   parseDutyRosterGrid,
   parseDutyRosterText,
+  toggleStaffAssignmentInDay,
 } from '../utils/rosterScheduler';
 
 describe('rosterScheduler', () => {
@@ -373,5 +375,32 @@ describe('rosterScheduler', () => {
       ['', '', ''],
     ]);
     expect(tsv).toBe('姓名\t1/12\t2/12\n小明\tD 早更\tAL 年假');
+  });
+
+  it('toggles GT assignment for a colleague on active days and ignores skipped days', () => {
+    const activeDay = { date: '2026-12-15', required: 1, assigned: ['小明'], locked: false };
+    const added = toggleStaffAssignmentInDay(activeDay, '小華');
+    expect(added.assigned).toEqual(['小明', '小華']);
+
+    const removed = toggleStaffAssignmentInDay(added, '小明');
+    expect(removed.assigned).toEqual(['小華']);
+
+    const skippedDay = { date: '2026-12-20', required: 0, assigned: [], locked: false };
+    expect(toggleStaffAssignmentInDay(skippedDay, '小明')).toBe(skippedDay);
+  });
+
+  it('collects unique sorted calendar month keys across scheduled days and full-month sheet duties', () => {
+    const keys = collectStaffCalendarMonthKeys(
+      [
+        { date: '2026-12-15', required: 1, assigned: ['小明'] },
+        { date: '2026-12-20', required: 1, assigned: [] },
+      ],
+      {
+        '2026-11-30': 'AL',
+        '2026-12-01': 'D',
+        '2027-01-02': 'OFF',
+      },
+    );
+    expect(keys).toEqual(['2026-11', '2026-12', '2027-01']);
   });
 });

@@ -18,6 +18,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  User,
   Users,
   X,
 } from 'lucide-react';
@@ -53,6 +54,7 @@ import {
   parseDutyRosterText,
 } from '../../utils/rosterScheduler';
 import { ScheduleCalendarView } from './ScheduleCalendarView';
+import { StaffDutyCalendarView } from './StaffDutyCalendarView';
 
 interface RosterTabProps {
   canManageRoster: boolean;
@@ -79,7 +81,7 @@ interface StoredRosterPrefs {
   skipWeekends?: boolean;
   skipRedDays?: boolean;
   ignoreAvailabilityCount?: boolean;
-  scheduleViewMode?: 'list' | 'calendar';
+  scheduleViewMode?: 'list' | 'calendar' | 'staff';
   defaultDailyRequired?: number;
   googleSheetName?: string;
   googleSheetRange?: string;
@@ -174,9 +176,11 @@ export function RosterTab({
   const [ignoreAvailabilityCount, setIgnoreAvailabilityCount] = useState<boolean>(
     initialPrefs.ignoreAvailabilityCount ?? true,
   );
-  const [scheduleViewMode, setScheduleViewMode] = useState<'list' | 'calendar'>(
+  const [scheduleViewMode, setScheduleViewMode] = useState<'list' | 'calendar' | 'staff'>(
     initialPrefs.scheduleViewMode || 'list',
   );
+  const [showAvailableCodes, setShowAvailableCodes] = useState(false);
+  const [selectedDutyStaff, setSelectedDutyStaff] = useState('');
   const [holidayVersion, setHolidayVersion] = useState(0);
   const [isSyncingHolidays, setIsSyncingHolidays] = useState(false);
 
@@ -485,6 +489,28 @@ export function RosterTab({
     return Array.from(set);
   }, [parsed.rows, selectedStaff, qcInspectors, draftDays]);
 
+  const dutyCellsByStaff = useMemo(() => {
+    const map: Record<string, Record<string, string>> = {};
+    parsed.rows.forEach((row) => {
+      map[row.name] = row.cells;
+    });
+    return map;
+  }, [parsed.rows]);
+
+  const staffDutyNames = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const add = (name: string) => {
+      const clean = name.trim();
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      list.push(clean);
+    };
+    participatingStaff.forEach(add);
+    draftDays.forEach((day) => day.assigned.forEach(add));
+    return list;
+  }, [participatingStaff, draftDays]);
+
   const availDaysCountMap = useMemo(() => {
     const counts: Record<string, number> = {};
     participatingStaff.forEach((name) => {
@@ -734,7 +760,7 @@ export function RosterTab({
                     type="button"
                     onClick={() => setScheduleViewMode('list')}
                     className={`flex items-center space-x-1 px-2.5 py-1 rounded-md font-semibold transition ${
-                      scheduleViewMode === 'list'
+                      scheduleViewMode !== 'calendar'
                         ? 'bg-white text-sky-700 shadow-2xs'
                         : 'text-slate-500 hover:text-slate-700'
                     }`}
@@ -1149,36 +1175,67 @@ export function RosterTab({
 
         {/* Code & Staff Filters after parsing */}
         {parsed.dates.length > 0 && parsed.rows.length > 0 && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
-            {/* Available Codes */}
-            <div className="bg-slate-50 rounded-xl border border-slate-200 p-3.5 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-slate-700">
-                  勾選代表「可排班」的代號（已辨識 {parsed.dates.length} 天）
-                </span>
-                <span className="text-[11px] text-slate-500">
-                  已選 {availableCodes.length}/{parsed.uniqueCodes.length}
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {parsed.uniqueCodes.map((code) => {
-                  const active = availableCodeSet.has(code);
-                  return (
-                    <button
-                      key={code || '__BLANK__'}
-                      type="button"
-                      onClick={() => handleToggleCode(code)}
-                      className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
-                        active
-                          ? 'bg-emerald-600 text-white border-emerald-700'
-                          : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
-                      }`}
-                    >
-                      {code === '' ? '(空白)' : code}
-                    </button>
-                  );
-                })}
-              </div>
+          <div className="space-y-3 pt-1">
+            {/* Available Codes (collapsed by default) */}
+            <div className="bg-slate-50 rounded-xl border border-slate-200 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowAvailableCodes((v) => !v)}
+                className="w-full px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-slate-100/80 transition"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-slate-700">
+                    勾選代表「可排班」的代號（已辨識 {parsed.dates.length} 天）
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    已選 {availableCodes.length}/{parsed.uniqueCodes.length}
+                  </span>
+                  {!showAvailableCodes && availableCodes.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {availableCodes.slice(0, 4).map((code) => (
+                        <span
+                          key={code || '__BLANK__'}
+                          className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-semibold"
+                        >
+                          {code === '' ? '(空白)' : code}
+                        </span>
+                      ))}
+                      {availableCodes.length > 4 && (
+                        <span className="text-[10px] text-slate-500 font-semibold">
+                          +{availableCodes.length - 4}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {showAvailableCodes ? (
+                  <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                )}
+              </button>
+
+              {showAvailableCodes && (
+                <div className="px-3.5 pb-3.5 pt-1 border-t border-slate-200/80 flex flex-wrap gap-1.5">
+                  {parsed.uniqueCodes.map((code) => {
+                    const active = availableCodeSet.has(code);
+                    return (
+                      <button
+                        key={code || '__BLANK__'}
+                        type="button"
+                        onClick={() => handleToggleCode(code)}
+                        className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                          active
+                            ? 'bg-emerald-600 text-white border-emerald-700'
+                            : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        {code === '' ? '(空白)' : code}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Participating Staff */}
@@ -1434,6 +1491,18 @@ export function RosterTab({
                   <CalendarDays className="w-3.5 h-3.5" />
                   <span>月曆</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setScheduleViewMode('staff')}
+                  className={`flex items-center space-x-1 px-2.5 py-1 rounded-md font-semibold transition ${
+                    scheduleViewMode === 'staff'
+                      ? 'bg-white text-emerald-700 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <User className="w-3.5 h-3.5" />
+                  <span>同事 Duty</span>
+                </button>
               </div>
             </div>
 
@@ -1497,7 +1566,7 @@ export function RosterTab({
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            {/* Daily Schedule Editor (List or Calendar) */}
+            {/* Daily Schedule Editor (List, Calendar, or Staff Duty) */}
             {scheduleViewMode === 'calendar' ? (
               <div className="lg:col-span-2">
                 <ScheduleCalendarView
@@ -1506,6 +1575,18 @@ export function RosterTab({
                   participatingStaff={participatingStaff}
                   availabilityMatrix={availabilityMatrix}
                   defaultDailyRequired={defaultDailyRequired}
+                  onUpdateDay={updateDay}
+                />
+              </div>
+            ) : scheduleViewMode === 'staff' ? (
+              <div className="lg:col-span-2">
+                <StaffDutyCalendarView
+                  days={draftDays}
+                  staffNames={staffDutyNames}
+                  selectedStaff={selectedDutyStaff}
+                  onSelectStaff={setSelectedDutyStaff}
+                  dutyCellsByStaff={dutyCellsByStaff}
+                  availabilityMatrix={availabilityMatrix}
                   onUpdateDay={updateDay}
                 />
               </div>
